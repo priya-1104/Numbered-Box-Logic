@@ -44,6 +44,7 @@ import {
   MoveSnapshot,
   Particle,
   PatrolHazardState,
+  TileRingEffect,
   VictorySummary,
 } from './types';
 
@@ -77,6 +78,7 @@ export class PuzzleEngine {
 
   private particles: Particle[] = [];
   private floatingTexts: FloatingText[] = [];
+  private rings: TileRingEffect[] = [];
 
   private moves = 0;
   private hearts = 3;
@@ -207,6 +209,9 @@ export class PuzzleEngine {
       renderX: c.x,
       renderY: c.y,
       squash: 0,
+      selectLift: 0,
+      wobble: 0,
+      matchGlow: 0,
     }));
 
     this.hazards = this.level.hazards.map((h) => {
@@ -235,6 +240,7 @@ export class PuzzleEngine {
     this.history = [];
     this.particles = [];
     this.floatingTexts = [];
+    this.rings = [];
     this.moves = 0;
     this.hearts = this.level.maxHearts;
     this.ambientElapsed = 0;
@@ -437,9 +443,14 @@ export class PuzzleEngine {
     statusMsg: string,
     reason: string
   ): void {
-    this.invalidFlash = { x, y, life: 0, maxLife: 0.45 };
-    this.shakeTimer = 0.14;
-    this.shakeIntensity = 3.5;
+    this.invalidFlash = { x, y, life: 0, maxLife: 0.34 };
+    this.shakeTimer = 0.11;
+    this.shakeIntensity = 3;
+    const crateHere = this.crates.find((c) => c.x === x && c.y === y);
+    if (crateHere) {
+      crateHere.wobble = 1;
+    }
+    this.spawnTileRing(x + 0.5, y + 0.5, '#EF4444', 0.7, 0.28);
     soundFX.playBlocked();
     this.spawnFloatingText(x + 0.5, y + 0.15, floatLabel, '#FCA5A5');
     this.setStatus(statusMsg);
@@ -536,6 +547,14 @@ export class PuzzleEngine {
       }
 
       this.selectedCrateId = clickedCrate.id;
+      clickedCrate.squash = Math.max(clickedCrate.squash, 0.35);
+      this.spawnTileRing(
+        clickedCrate.x + 0.5,
+        clickedCrate.y + 0.5,
+        '#FFFFFF',
+        0.74,
+        0.26
+      );
       soundFX.playClick();
       this.setStatus(
         `Box ${clickedCrate.id} selected — tap a green arrow to push or click again to deselect`
@@ -665,8 +684,15 @@ export class PuzzleEngine {
           x: plan.blockedAt.x,
           y: plan.blockedAt.y,
           life: 0,
-          maxLife: 0.38,
+          maxLife: 0.3,
         };
+        this.spawnTileRing(
+          plan.blockedAt.x + 0.5,
+          plan.blockedAt.y + 0.5,
+          '#EF4444',
+          0.66,
+          0.25
+        );
       }
       const hasRecentFloat = this.floatingTexts.some(
         (ft) =>
@@ -779,6 +805,9 @@ export class PuzzleEngine {
       if (targetId !== null) {
         if (isMatch) {
           soundFX.playMatch();
+          crate.matchGlow = 1;
+          crate.squash = 0.9;
+          this.spawnTileRing(crateTo.x + 0.5, crateTo.y + 0.5, '#10B981', 0.9, 0.36);
           this.spawnMatchBurst(crateTo.x + 0.5, crateTo.y + 0.5);
           this.eventBus.emit('crate:matched', {
             crateId: crate.id,
@@ -787,6 +816,8 @@ export class PuzzleEngine {
           });
         } else {
           soundFX.playMismatch();
+          crate.wobble = 1;
+          this.spawnTileRing(crateTo.x + 0.5, crateTo.y + 0.5, '#EF4444', 0.72, 0.28);
           this.spawnDust(crateTo.x + 0.5, crateTo.y + 0.5, 8, '#F87171');
           this.eventBus.emit('crate:mismatched', {
             crateId: crate.id,
@@ -796,6 +827,8 @@ export class PuzzleEngine {
         }
       } else if (isCornerDeadlock) {
         soundFX.playMismatch();
+        crate.wobble = 1;
+        this.spawnTileRing(crateTo.x + 0.5, crateTo.y + 0.5, '#EF4444', 0.72, 0.28);
         this.spawnDust(crateTo.x + 0.5, crateTo.y + 0.5, 8, '#F87171');
       } else {
         soundFX.playPush();
@@ -919,10 +952,10 @@ export class PuzzleEngine {
 
   private triggerBump(): void {
     soundFX.playBlocked();
-    this.player.squash = 0.65;
-    this.shakeTimer = 0.14;
-    this.shakeIntensity = 4;
-    this.moveCooldown = 0.1;
+    this.player.squash = 0.6;
+    this.shakeTimer = 0.11;
+    this.shakeIntensity = 3.2;
+    this.moveCooldown = GAME_CONFIG.bumpCooldownSeconds;
   }
 
   private setStatus(msg: string, duration = 2.6): void {
@@ -962,10 +995,19 @@ export class PuzzleEngine {
     this.player.renderY += (this.player.y - this.player.renderY) * lerpFactor;
     this.player.squash = Math.max(0, this.player.squash - dt * 5);
 
+    const selectLerp = 1 - Math.exp(-24 * dt);
     for (const c of this.crates) {
       c.renderX += (c.x - c.renderX) * lerpFactor;
       c.renderY += (c.y - c.renderY) * lerpFactor;
-      c.squash = Math.max(0, c.squash - dt * 5);
+      c.squash = Math.max(0, c.squash - dt * 5.5);
+      const targetLift =
+        this.selectedCrateId === c.id && !this.isAmbient ? 1 : 0;
+      c.selectLift += (targetLift - c.selectLift) * selectLerp;
+      if (Math.abs(targetLift - c.selectLift) < 0.005) {
+        c.selectLift = targetLift;
+      }
+      c.wobble = Math.max(0, c.wobble - dt * 4.5);
+      c.matchGlow = Math.max(0, c.matchGlow - dt * 2.8);
     }
 
     const hazardLerp = 1 - Math.exp(-GAME_CONFIG.hazardLerpSpeed * dt);
@@ -987,6 +1029,15 @@ export class PuzzleEngine {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.alpha = 1 - p.life / p.maxLife;
+    }
+
+    // Update expanding tile ring effects
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      const r = this.rings[i];
+      r.life += dt;
+      if (r.life >= r.maxLife) {
+        this.rings.splice(i, 1);
+      }
     }
 
     // Update floating texts
@@ -1296,10 +1347,24 @@ export class PuzzleEngine {
 
     for (const target of this.level.targets) {
       this.spawnMatchBurst(target.x + 0.5, target.y + 0.5);
+      this.spawnTileRing(
+        target.x + 0.5,
+        target.y + 0.5,
+        isExpertLevel ? '#FBBF24' : '#34D399',
+        1.15,
+        0.48
+      );
     }
     if (isExpertLevel) {
       this.spawnMatchBurst(this.player.x + 0.5, this.player.y + 0.5);
       this.spawnMatchBurst(this.level.cols / 2, this.level.rows / 2);
+      this.spawnTileRing(
+        this.level.cols / 2,
+        this.level.rows / 2,
+        '#FBBF24',
+        1.8,
+        0.55
+      );
     }
 
     const finalScore = this.computeVictoryScore();
@@ -1383,6 +1448,26 @@ export class PuzzleEngine {
     }
   }
 
+  private spawnTileRing(
+    gx: number,
+    gy: number,
+    color: string,
+    maxRadiusScale = 0.85,
+    maxLife = 0.34
+  ): void {
+    this.rings.push({
+      x: gx,
+      y: gy,
+      color,
+      life: 0,
+      maxLife,
+      maxRadiusScale,
+    });
+    if (this.rings.length > 16) {
+      this.rings.shift();
+    }
+  }
+
   private spawnFloatingText(
     gx: number,
     gy: number,
@@ -1435,6 +1520,7 @@ export class PuzzleEngine {
       gates: this.gates,
       particles: this.particles,
       floatingTexts: this.floatingTexts,
+      rings: this.rings,
       shakeOffset,
       time: this.totalTime,
       isAmbientPreview: this.isAmbient,

@@ -25,6 +25,9 @@ export interface CrateState {
   renderX: number;
   renderY: number;
   squash: number; // 0..1 animation factor on impact/match
+  selectLift: number; // 0..1 smooth selection lift & bracket expansion
+  wobble: number; // 0..1 damped horizontal shake on incorrect move/selection
+  matchGlow: number; // 0..1 brief highlight flash on matching target lock
 }
 
 export interface TargetZone {
@@ -116,6 +119,15 @@ export interface InvalidSelectionFlash {
   y: number;
   life: number;
   maxLife: number;
+}
+
+export interface TileRingEffect {
+  x: number;
+  y: number;
+  color: string;
+  life: number;
+  maxLife: number;
+  maxRadiusScale: number;
 }
 
 export interface ActiveHint {

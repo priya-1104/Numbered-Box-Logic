@@ -35,8 +35,8 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onToggleSound,
 }) => {
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0D1420]/85 p-4">
-      <div className="w-full max-w-md bg-[#1A2536] border border-slate-700 rounded-2xl p-6 sm:p-7 shadow-2xl">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0D1420]/85 p-4 animate-backdrop-in">
+      <div className="w-full max-w-md bg-[#1A2536] border border-slate-700 rounded-2xl p-6 sm:p-7 shadow-2xl animate-modal-in">
         <div className="text-xs text-slate-400">
           Level {hud.levelId} · {hud.levelTitle}
         </div>
@@ -143,9 +143,9 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
   onTitle,
 }) => {
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0D1420]/85 p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0D1420]/85 p-4 overflow-y-auto animate-backdrop-in">
       <div
-        className={`w-full max-w-md bg-[#1A2536] border rounded-2xl p-6 sm:p-7 shadow-2xl my-auto ${
+        className={`w-full max-w-md bg-[#1A2536] border rounded-2xl p-6 sm:p-7 shadow-2xl my-auto animate-modal-in ${
           summary.isExpertLevel
             ? 'border-amber-400/70'
             : 'border-emerald-500/50'
@@ -189,7 +189,8 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
             {[1, 2, 3].map((starIdx) => (
               <Star
                 key={starIdx}
-                className={`w-6 h-6 ${
+                style={{ animationDelay: `${(starIdx - 1) * 55}ms` }}
+                className={`w-6 h-6 animate-star-pop ${
                   starIdx <= summary.stars
                     ? 'text-amber-400 fill-amber-400'
                     : 'text-slate-600'
@@ -311,8 +312,8 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   onTitle,
 }) => {
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0D1420]/85 p-4">
-      <div className="w-full max-w-md bg-[#1A2536] border border-rose-500/50 rounded-2xl p-6 sm:p-7 shadow-2xl">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0D1420]/85 p-4 animate-backdrop-in">
+      <div className="w-full max-w-md bg-[#1A2536] border border-rose-500/50 rounded-2xl p-6 sm:p-7 shadow-2xl animate-modal-in">
         <div className="flex items-center gap-3">
           <div className="w-12 h-12 rounded-xl bg-rose-500/15 border border-rose-500/40 flex items-center justify-center shrink-0">
             <ShieldAlert className="w-6 h-6 text-rose-400" />

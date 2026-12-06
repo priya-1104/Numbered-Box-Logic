@@ -26,6 +26,53 @@
   font-variant-numeric: tabular-nums;
 }
 
+@keyframes backdropFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalPop {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes starPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.14);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-backdrop-in {
+  animation: backdropFade 140ms ease-out both;
+}
+
+.animate-modal-in {
+  animation: modalPop 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-star-pop {
+  animation: starPop 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -29,8 +29,8 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
   const expertCleared = progress.levels[3]?.completed ?? false;
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0D1420]/90 p-4 sm:p-6 overflow-y-auto">
-      <div className="w-full max-w-5xl bg-[#1A2536] border border-slate-700/80 rounded-2xl p-6 sm:p-8 shadow-2xl my-auto">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0D1420]/90 p-4 sm:p-6 overflow-y-auto animate-backdrop-in">
+      <div className="w-full max-w-5xl bg-[#1A2536] border border-slate-700/80 rounded-2xl p-6 sm:p-8 shadow-2xl my-auto animate-modal-in">
         <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-slate-700/70">
           <div>
             <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">

@@ -12,6 +12,7 @@ import {
   Particle,
   PatrolHazardState,
   TargetZone,
+  TileRingEffect,
 } from './types';
 
 export interface RenderFrameState {
@@ -31,6 +32,7 @@ export interface RenderFrameState {
   gates: DynamicGateState[];
   particles: Particle[];
   floatingTexts: FloatingText[];
+  rings?: TileRingEffect[];
   shakeOffset: { x: number; y: number };
   time: number;
   isAmbientPreview?: boolean;
@@ -472,29 +474,39 @@ export function renderGameFrame(
     );
     const isMatched = targetHere?.id === crate.id;
     const isMismatched = targetHere !== undefined && targetHere.id !== crate.id;
+    const liftAmt = state.isAmbientPreview ? 0 : crate.selectLift;
     const isSelected =
-      state.selectedCrateId === crate.id && !state.isAmbientPreview;
+      (state.selectedCrateId === crate.id || liftAmt > 0.02) &&
+      !state.isAmbientPreview;
+    const wobbleOffset =
+      crate.wobble > 0
+        ? Math.sin((1 - crate.wobble) * Math.PI * 5) *
+          crate.wobble *
+          tileSize *
+          0.085
+        : 0;
 
-    const cx = originX + (crate.renderX + 0.5) * tileSize;
-    const liftY = isSelected ? -Math.max(2, tileSize * 0.045) : 0;
+    const cx = originX + (crate.renderX + 0.5) * tileSize + wobbleOffset;
+    const liftY = -liftAmt * Math.max(2.5, tileSize * 0.055);
     const cy = originY + (crate.renderY + 0.5) * tileSize + liftY;
 
     const sq = crate.squash;
-    const scaleX = 1 + sq * 0.14;
-    const scaleY = 1 - sq * 0.12;
+    const selectScale = 1 + liftAmt * 0.055;
+    const scaleX = (1 + sq * 0.14) * selectScale;
+    const scaleY = (1 - sq * 0.12) * selectScale;
     const boxSize = tileSize * 0.8;
 
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(scaleX, scaleY);
 
-    // Glow if selected or matched
-    if (isSelected) {
-      ctx.shadowColor = '#FFFFFF';
-      ctx.shadowBlur = 18;
-    } else if (isMatched) {
+    // Glow if selected, newly matched, or settled on target
+    if (isSelected && liftAmt > 0.1) {
+      ctx.shadowColor = `rgba(255, 255, 255, ${0.9 * liftAmt})`;
+      ctx.shadowBlur = 18 * liftAmt;
+    } else if (isMatched || crate.matchGlow > 0.02) {
       ctx.shadowColor = '#10B981';
-      ctx.shadowBlur = 16;
+      ctx.shadowBlur = 14 + crate.matchGlow * 14;
     } else {
       ctx.fillStyle = 'rgba(7, 11, 20, 0.45)';
       roundRectPath(
@@ -606,10 +618,24 @@ export function renderGameFrame(
       ctx.stroke();
     }
 
-    // Selection outline, ring & corner brackets when this crate is selected
+    // Brief emerald highlight wash on matching target lock
+    if (crate.matchGlow > 0.02) {
+      ctx.fillStyle = `rgba(52, 211, 153, ${0.32 * crate.matchGlow})`;
+      roundRectPath(
+        ctx,
+        -boxSize / 2 + facePad,
+        -boxSize / 2 + facePad,
+        boxSize - facePad * 2,
+        boxSize - facePad * 2,
+        tileSize * 0.12
+      );
+      ctx.fill();
+    }
+
+    // Selection outline, ring & smoothly animated corner brackets
     if (isSelected) {
       const pulse = 0.78 + 0.22 * Math.sin(time * 6);
-      ctx.strokeStyle = `rgba(255, 255, 255, ${0.85 * pulse})`;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.85 * pulse * liftAmt})`;
       ctx.lineWidth = Math.max(2, tileSize * 0.045);
       roundRectPath(
         ctx,
@@ -621,9 +647,10 @@ export function renderGameFrame(
       );
       ctx.stroke();
 
-      const selPad = boxSize / 2 + Math.max(4, tileSize * 0.075);
+      const selPad =
+        boxSize / 2 + Math.max(4, tileSize * 0.075) * (1.45 - 0.45 * liftAmt);
       const arm = Math.max(7, tileSize * 0.17);
-      ctx.strokeStyle = `rgba(255, 255, 255, ${pulse})`;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${pulse * liftAmt})`;
       ctx.lineWidth = Math.max(2.5, tileSize * 0.055);
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -673,6 +700,10 @@ export function renderGameFrame(
     }
 
     if (state.pushOptions && state.pushOptions.length > 0) {
+      const selCrate = state.crates.find(
+        (c) => c.id === state.selectedCrateId
+      );
+      const arrowScale = selCrate ? 0.55 + 0.45 * selCrate.selectLift : 1;
       for (const opt of state.pushOptions) {
         if (!opt.reachable) continue;
         const ax = originX + (opt.pushTo.x + 0.5) * tileSize;
@@ -686,10 +717,11 @@ export function renderGameFrame(
           LEFT: Math.PI,
           UP: -Math.PI / 2,
         };
-        const r = Math.max(10, tileSize * 0.22);
+        const r = Math.max(10, tileSize * 0.22) * arrowScale;
 
         ctx.save();
         ctx.translate(ax, ay);
+        ctx.globalAlpha = selCrate ? Math.max(0.2, selCrate.selectLift) : 1;
         ctx.fillStyle = isHovered
           ? 'rgba(16, 185, 129, 0.92)'
           : 'rgba(16, 185, 129, 0.72)';
@@ -1008,7 +1040,25 @@ export function renderGameFrame(
     }
   }
 
-  // 9. Draw Particles
+  // 9. Draw Lightweight Tile Ripples & Particles
+  if (state.rings) {
+    for (const ring of state.rings) {
+      const progress = Math.min(1, Math.max(0, ring.life / ring.maxLife));
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const radius = tileSize * (0.28 + eased * ring.maxRadiusScale);
+      const rx = originX + ring.x * tileSize;
+      const ry = originY + ring.y * tileSize;
+      ctx.save();
+      ctx.globalAlpha = (1 - progress) * 0.85;
+      ctx.strokeStyle = ring.color;
+      ctx.lineWidth = Math.max(1.8, tileSize * 0.055 * (1 - progress * 0.5));
+      ctx.beginPath();
+      ctx.arc(rx, ry, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   for (const pt of state.particles) {
     const px = originX + pt.x * tileSize;
     const py = originY + pt.y * tileSize;
