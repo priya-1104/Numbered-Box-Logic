@@ -1,0 +1,158 @@
+export type GameScreenState =
+  | 'TITLE'
+  | 'LEVEL_SELECT'
+  | 'PLAYING'
+  | 'PAUSED'
+  | 'VICTORY'
+  | 'GAME_OVER';
+
+export type Direction = 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
+
+export type TileKind = 'FLOOR' | 'WALL' | 'OBSTACLE';
+
+export interface GridPos {
+  x: number;
+  y: number;
+}
+
+export interface CrateState {
+  id: number; // Number displayed on crate (1, 2, 3...)
+  x: number;
+  y: number;
+  // Visual interpolation coordinates
+  renderX: number;
+  renderY: number;
+  squash: number; // 0..1 animation factor on impact/match
+}
+
+export interface TargetZone {
+  id: number; // Matching crate number
+  x: number;
+  y: number;
+}
+
+export interface PatrolHazardConfig {
+  id: string;
+  axis: 'x' | 'y';
+  start: GridPos;
+  end: GridPos;
+  stepInterval: number; // seconds per tile
+  initialPhase?: number;
+}
+
+export interface PatrolHazardState extends PatrolHazardConfig {
+  x: number;
+  y: number;
+  dir: 1 | -1;
+  renderX: number;
+  renderY: number;
+  stepTimer: number;
+  spinAngle: number;
+}
+
+export interface DynamicGateConfig {
+  id: string;
+  x: number;
+  y: number;
+  cycleDuration: number; // total cycle in seconds
+  openDuration: number; // seconds gate stays open
+  phaseOffset: number; // seconds offset
+}
+
+export interface DynamicGateState extends DynamicGateConfig {
+  isOpen: boolean;
+  isWarning: boolean; // closing soon telegraph
+  phaseProgress: number; // 0..1 within current open/closed state
+}
+
+export interface LevelConfig {
+  id: number;
+  title: string;
+  subtitle: string;
+  difficulty: 'Beginner' | 'Advanced';
+  description: string;
+  cols: number;
+  rows: number;
+  grid: string[]; // '#' wall, 'O' obstacle, '.' floor
+  playerStart: GridPos;
+  crates: Array<{ id: number; x: number; y: number }>;
+  targets: TargetZone[];
+  hazards: PatrolHazardConfig[];
+  gates: DynamicGateConfig[];
+  maxHearts: number;
+  parMoves: number;
+  parTimeSeconds: number;
+  tutorialHints: string[];
+}
+
+export interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  color: string;
+  alpha: number;
+  life: number;
+  maxLife: number;
+  gravity: number;
+}
+
+export interface FloatingText {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export interface MoveSnapshot {
+  player: GridPos;
+  facing: Direction;
+  crates: Array<{ id: number; x: number; y: number }>;
+  moves: number;
+}
+
+export interface HudSnapshot {
+  levelId: number;
+  levelTitle: string;
+  difficulty: 'Beginner' | 'Advanced';
+  score: number;
+  moves: number;
+  elapsedSeconds: number;
+  matchedCount: number;
+  totalCrates: number;
+  hearts: number;
+  maxHearts: number;
+  canUndo: boolean;
+  statusMessage: string | null;
+  tutorialStep: number;
+}
+
+export interface LevelRecord {
+  completed: boolean;
+  bestScore: number;
+  bestMoves: number | null;
+  bestTimeSeconds: number | null;
+}
+
+export interface PlayerProgress {
+  highScore: number;
+  soundEnabled: boolean;
+  levels: Record<number, LevelRecord>;
+}
+
+export interface VictorySummary {
+  levelId: number;
+  levelTitle: string;
+  score: number;
+  moves: number;
+  parMoves: number;
+  elapsedSeconds: number;
+  parTimeSeconds: number;
+  heartsRemaining: number;
+  maxHearts: number;
+  isNewBest: boolean;
+  hasNextLevel: boolean;
+}

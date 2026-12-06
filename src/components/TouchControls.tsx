@@ -1,0 +1,57 @@
+import React from 'react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from 'lucide-react';
+import { Direction } from '../game/types';
+
+interface TouchControlsProps {
+  onMove: (dir: Direction) => void;
+}
+
+export const TouchControls: React.FC<TouchControlsProps> = ({ onMove }) => {
+  const btnClass =
+    'w-12 h-12 sm:w-13 sm:h-13 rounded-xl bg-slate-800/95 border border-slate-600/80 text-slate-100 active:bg-amber-500 active:text-slate-950 active:scale-95 transition-transform flex items-center justify-center select-none touch-manipulation cursor-pointer shadow-md';
+
+  return (
+    <div
+      className="flex md:hidden items-center justify-center py-2.5 px-4 bg-[#16202F] border-t border-slate-800 shrink-0"
+      aria-label="Touch direction pad"
+    >
+      <div className="grid grid-cols-3 gap-2">
+        <div />
+        <button
+          type="button"
+          onClick={() => onMove('UP')}
+          aria-label="Move Up"
+          className={btnClass}
+        >
+          <ArrowUp className="w-6 h-6" />
+        </button>
+        <div />
+
+        <button
+          type="button"
+          onClick={() => onMove('LEFT')}
+          aria-label="Move Left"
+          className={btnClass}
+        >
+          <ArrowLeft className="w-6 h-6" />
+        </button>
+        <button
+          type="button"
+          onClick={() => onMove('DOWN')}
+          aria-label="Move Down"
+          className={btnClass}
+        >
+          <ArrowDown className="w-6 h-6" />
+        </button>
+        <button
+          type="button"
+          onClick={() => onMove('RIGHT')}
+          aria-label="Move Right"
+          className={btnClass}
+        >
+          <ArrowRight className="w-6 h-6" />
+        </button>
+      </div>
+    </div>
+  );
+};

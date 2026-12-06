@@ -1,0 +1,6 @@
+{
+  "name": "Numbered Box Logic – Brain Challenge",
+  "description": "A 2D top-down HTML5 Canvas logic puzzle game where players push numbered crates into matching target zones past obstacles and hazards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

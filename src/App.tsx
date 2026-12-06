@@ -1,0 +1,441 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Grid2X2, Play, Volume2, VolumeX } from 'lucide-react';
+import {
+  GameOverModal,
+  PauseModal,
+  VictoryModal,
+} from './components/GameModals';
+import { HudBar } from './components/HudBar';
+import { LevelSelectModal } from './components/LevelSelectModal';
+import { Logo } from './components/Logo';
+import { TouchControls } from './components/TouchControls';
+import { soundFX } from './game/audio';
+import { PuzzleEngine } from './game/engine';
+import { getLevelById } from './game/levels';
+import {
+  loadProgress,
+  recordLevelVictory,
+  saveProgress,
+} from './game/storage';
+import {
+  Direction,
+  GameScreenState,
+  HudSnapshot,
+  PlayerProgress,
+  VictorySummary,
+} from './game/types';
+
+const INITIAL_HUD: HudSnapshot = {
+  levelId: 1,
+  levelTitle: 'First Shift',
+  difficulty: 'Beginner',
+  score: 0,
+  moves: 0,
+  elapsedSeconds: 0,
+  matchedCount: 0,
+  totalCrates: 2,
+  hearts: 3,
+  maxHearts: 3,
+  canUndo: false,
+  statusMessage: null,
+  tutorialStep: 0,
+};
+
+export default function App() {
+  const [progress, setProgress] = useState<PlayerProgress>(() => loadProgress());
+  const [screen, setScreen] = useState<GameScreenState>('TITLE');
+  const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const [victorySummary, setVictorySummary] = useState<VictorySummary | null>(
+    null
+  );
+  const [gameOverReason, setGameOverReason] = useState<string>(
+    'Caught by a hazard.'
+  );
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<PuzzleEngine | null>(null);
+  const screenRef = useRef<GameScreenState>(screen);
+  const progressRef = useRef<PlayerProgress>(progress);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    screenRef.current = screen;
+  }, [screen]);
+
+  useEffect(() => {
+    progressRef.current = progress;
+    soundFX.setEnabled(progress.soundEnabled);
+  }, [progress]);
+
+  // Mount isolated Canvas & Engine once
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const container = containerRef.current;
+    if (!canvas || !container) return;
+
+    const engine = new PuzzleEngine(canvas, {
+      onHudChange: (snapshot) => {
+        setHud(snapshot);
+      },
+      onVictory: (summary) => {
+        const { next, isNewBest } = recordLevelVictory(
+          progressRef.current,
+          summary.levelId,
+          summary.score,
+          summary.moves,
+          summary.elapsedSeconds
+        );
+        setProgress(next);
+        setVictorySummary({ ...summary, isNewBest });
+        setScreen('VICTORY');
+      },
+      onGameOver: (reason, latestHud) => {
+        setHud(latestHud);
+        setGameOverReason(reason);
+        setScreen('GAME_OVER');
+      },
+    });
+
+    engineRef.current = engine;
+    // Show Level 2 live workshop preview in ambient mode on Title Screen
+    engine.loadLevel(2, true);
+    engine.resize(container.clientWidth, container.clientHeight);
+    engine.startLoop();
+
+    const resizeObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const { width, height } = entry.contentRect;
+        engine.resize(width, height);
+      }
+    });
+    resizeObserver.observe(container);
+
+    return () => {
+      resizeObserver.disconnect();
+      engine.destroy();
+      engineRef.current = null;
+    };
+  }, []);
+
+  const startLevel = useCallback((levelId: number) => {
+    soundFX.playClick();
+    setVictorySummary(null);
+    engineRef.current?.loadLevel(levelId, false);
+    setScreen('PLAYING');
+  }, []);
+
+  const handleToggleSound = useCallback(() => {
+    setProgress((prev) => {
+      const nextEnabled = !prev.soundEnabled;
+      soundFX.setEnabled(nextEnabled);
+      if (nextEnabled) {
+        soundFX.playClick();
+      }
+      const next = { ...prev, soundEnabled: nextEnabled };
+      saveProgress(next);
+      return next;
+    });
+  }, []);
+
+  const handlePause = useCallback(() => {
+    if (screenRef.current !== 'PLAYING') return;
+    soundFX.playClick();
+    engineRef.current?.setPaused(true);
+    setScreen('PAUSED');
+  }, []);
+
+  const handleResume = useCallback(() => {
+    if (screenRef.current !== 'PAUSED') return;
+    soundFX.playClick();
+    engineRef.current?.setPaused(false);
+    setScreen('PLAYING');
+  }, []);
+
+  const handleRestart = useCallback(() => {
+    soundFX.playClick();
+    setVictorySummary(null);
+    const currentLvl = hud.levelId;
+    engineRef.current?.loadLevel(currentLvl, false);
+    setScreen('PLAYING');
+  }, [hud.levelId]);
+
+  const handleUndo = useCallback(() => {
+    engineRef.current?.undo();
+  }, []);
+
+  const handleMove = useCallback((dir: Direction) => {
+    engineRef.current?.handleMoveInput(dir);
+  }, []);
+
+  const handleOpenLevelSelect = useCallback(() => {
+    soundFX.playClick();
+    if (screenRef.current === 'PLAYING') {
+      engineRef.current?.setPaused(true);
+    }
+    setScreen('LEVEL_SELECT');
+  }, []);
+
+  const handleBackFromLevelSelect = useCallback(() => {
+    soundFX.playClick();
+    engineRef.current?.loadLevel(2, true);
+    setScreen('TITLE');
+  }, []);
+
+  // Global keyboard controls + blur reset
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const key = e.key;
+      const lower = key.toLowerCase();
+
+      if (
+        key === 'ArrowUp' ||
+        key === 'ArrowDown' ||
+        key === 'ArrowLeft' ||
+        key === 'ArrowRight' ||
+        key === ' '
+      ) {
+        e.preventDefault();
+      }
+
+      if (screenRef.current === 'TITLE') {
+        if (key === 'Enter' || key === ' ') {
+          startLevel(1);
+        } else if (lower === 'm') {
+          handleToggleSound();
+        }
+        return;
+      }
+
+      if (screenRef.current === 'PAUSED') {
+        if (key === 'Escape' || lower === 'p') {
+          handleResume();
+        } else if (lower === 'r') {
+          handleRestart();
+        } else if (lower === 'm') {
+          handleToggleSound();
+        }
+        return;
+      }
+
+      if (screenRef.current !== 'PLAYING') return;
+
+      if (key === 'ArrowUp' || lower === 'w') {
+        handleMove('UP');
+      } else if (key === 'ArrowDown' || lower === 's') {
+        handleMove('DOWN');
+      } else if (key === 'ArrowLeft' || lower === 'a') {
+        handleMove('LEFT');
+      } else if (key === 'ArrowRight' || lower === 'd') {
+        handleMove('RIGHT');
+      } else if (lower === 'z' || key === 'Backspace') {
+        handleUndo();
+      } else if (lower === 'r') {
+        handleRestart();
+      } else if (lower === 'm') {
+        handleToggleSound();
+      } else if (key === 'Escape' || lower === 'p') {
+        handlePause();
+      }
+    };
+
+    const onWindowBlur = () => {
+      touchStartRef.current = null;
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('blur', onWindowBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('blur', onWindowBlur);
+    };
+  }, [
+    handleMove,
+    handlePause,
+    handleRestart,
+    handleResume,
+    handleToggleSound,
+    handleUndo,
+    startLevel,
+  ]);
+
+  // Swipe gestures on canvas for mobile play
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (screen !== 'PLAYING' || e.touches.length === 0) return;
+    touchStartRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+    };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (screen !== 'PLAYING' || !touchStartRef.current || e.changedTouches.length === 0) {
+      return;
+    }
+    const dx = e.changedTouches[0].clientX - touchStartRef.current.x;
+    const dy = e.changedTouches[0].clientY - touchStartRef.current.y;
+    touchStartRef.current = null;
+
+    if (Math.hypot(dx, dy) < 24) return;
+    if (Math.abs(dx) > Math.abs(dy)) {
+      handleMove(dx > 0 ? 'RIGHT' : 'LEFT');
+    } else {
+      handleMove(dy > 0 ? 'DOWN' : 'UP');
+    }
+  };
+
+  const activeLevel = getLevelById(hud.levelId);
+  const currentHint =
+    hud.statusMessage ??
+    activeLevel.tutorialHints[
+      Math.min(hud.tutorialStep, activeLevel.tutorialHints.length - 1)
+    ];
+
+  return (
+    <div className="h-dvh w-screen overflow-hidden flex flex-col bg-[#121A26] select-none">
+      {/* Playing HUD Bar */}
+      {(screen === 'PLAYING' ||
+        screen === 'PAUSED' ||
+        screen === 'VICTORY' ||
+        screen === 'GAME_OVER') && (
+        <HudBar
+          hud={hud}
+          highScore={progress.highScore}
+          soundEnabled={progress.soundEnabled}
+          onUndo={handleUndo}
+          onRestart={handleRestart}
+          onPause={handlePause}
+          onToggleSound={handleToggleSound}
+        />
+      )}
+
+      {/* Main Playfield Container (Isolated Canvas Mount) */}
+      <div
+        ref={containerRef}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+        className="relative flex-1 min-h-0 w-full"
+      >
+        <canvas
+          ref={canvasRef}
+          className="block w-full h-full"
+          aria-label="Numbered Box Logic Game Board"
+        />
+
+        {/* Title Screen Overlay */}
+        {screen === 'TITLE' && (
+          <div className="absolute inset-0 z-30 flex items-center justify-center md:justify-start bg-gradient-to-r from-[#0E1521]/95 via-[#0E1521]/82 to-[#0E1521]/35 p-6 sm:p-10 md:pl-16">
+            <div className="w-full max-w-lg flex flex-col items-start">
+              <Logo />
+
+              <p className="mt-5 text-base sm:text-lg text-slate-300 leading-relaxed max-w-md">
+                Push numbered crates into their matching target zones around
+                pillars, timed pneumatic gates, and patrolling guard drones.
+              </p>
+
+              <div className="mt-5 flex items-center gap-4 text-sm text-slate-400">
+                <span>
+                  High Score{' '}
+                  <strong className="font-mono text-amber-400 tabular-nums">
+                    {progress.highScore}
+                  </strong>
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>2 Handcrafted Levels</span>
+              </div>
+
+              <div className="mt-7 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => startLevel(1)}
+                  className="h-12 px-6 inline-flex items-center gap-2.5 rounded-xl text-base font-bold bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-lg focus-visible:outline-2 focus-visible:outline-white"
+                >
+                  <Play className="w-5 h-5 fill-slate-950" />
+                  <span>Start Game</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleOpenLevelSelect}
+                  className="h-12 px-5 inline-flex items-center gap-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-100 border border-slate-600/80 hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
+                >
+                  <Grid2X2 className="w-4 h-4" />
+                  <span>Select Level</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleToggleSound}
+                  aria-label={
+                    progress.soundEnabled ? 'Mute Sound' : 'Unmute Sound'
+                  }
+                  className="h-12 w-12 inline-flex items-center justify-center rounded-xl bg-slate-800 text-slate-100 border border-slate-600/80 hover:bg-slate-700 transition-colors shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
+                >
+                  {progress.soundEnabled ? (
+                    <Volume2 className="w-5 h-5 text-emerald-400" />
+                  ) : (
+                    <VolumeX className="w-5 h-5 text-slate-400" />
+                  )}
+                </button>
+              </div>
+
+              <p className="mt-7 text-xs sm:text-sm text-slate-400 font-medium">
+                WASD / Arrows Move · Z Undo · R Restart · Esc Pause
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Subtle Bottom Contextual Hint Strip during Active Play */}
+      {screen === 'PLAYING' && (
+        <div className="shrink-0 bg-[#151F2E] border-t border-slate-800/90 px-4 py-2 text-center">
+          <p className="text-xs sm:text-sm text-slate-300 truncate">
+            {currentHint}
+          </p>
+        </div>
+      )}
+
+      {/* Mobile Touch Controls */}
+      {screen === 'PLAYING' && <TouchControls onMove={handleMove} />}
+
+      {/* Modals */}
+      {screen === 'LEVEL_SELECT' && (
+        <LevelSelectModal
+          progress={progress}
+          onSelectLevel={startLevel}
+          onBack={handleBackFromLevelSelect}
+        />
+      )}
+
+      {screen === 'PAUSED' && (
+        <PauseModal
+          hud={hud}
+          soundEnabled={progress.soundEnabled}
+          onResume={handleResume}
+          onRestart={handleRestart}
+          onLevelSelect={handleOpenLevelSelect}
+          onToggleSound={handleToggleSound}
+        />
+      )}
+
+      {screen === 'VICTORY' && victorySummary && (
+        <VictoryModal
+          summary={victorySummary}
+          onNextLevel={() => startLevel(victorySummary.levelId + 1)}
+          onReplay={() => startLevel(victorySummary.levelId)}
+          onLevelSelect={handleOpenLevelSelect}
+        />
+      )}
+
+      {screen === 'GAME_OVER' && (
+        <GameOverModal
+          reason={gameOverReason}
+          hud={hud}
+          onRetry={handleRestart}
+          onLevelSelect={handleOpenLevelSelect}
+        />
+      )}
+    </div>
+  );
+}

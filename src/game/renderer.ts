@@ -1,0 +1,778 @@
+import {
+  CrateState,
+  Direction,
+  DynamicGateState,
+  FloatingText,
+  LevelConfig,
+  Particle,
+  PatrolHazardState,
+  TargetZone,
+} from './types';
+
+export interface RenderFrameState {
+  level: LevelConfig;
+  player: {
+    x: number;
+    y: number;
+    renderX: number;
+    renderY: number;
+    facing: Direction;
+    squash: number;
+    invulnTimer: number;
+  };
+  crates: CrateState[];
+  targets: TargetZone[];
+  hazards: PatrolHazardState[];
+  gates: DynamicGateState[];
+  particles: Particle[];
+  floatingTexts: FloatingText[];
+  shakeOffset: { x: number; y: number };
+  time: number;
+  isAmbientPreview?: boolean;
+}
+
+interface CratePalette {
+  face: string;
+  highlight: string;
+  trim: string;
+  shadow: string;
+  glow: string;
+  text: string;
+}
+
+const CRATE_PALETTES: Record<number, CratePalette> = {
+  1: {
+    face: '#F59E0B',
+    highlight: '#FCD34D',
+    trim: '#D97706',
+    shadow: '#92400E',
+    glow: 'rgba(245, 158, 11, 0.35)',
+    text: '#FFFBEB',
+  },
+  2: {
+    face: '#0EA5E9',
+    highlight: '#7DD3FC',
+    trim: '#0284C7',
+    shadow: '#075985',
+    glow: 'rgba(14, 165, 233, 0.35)',
+    text: '#F0F9FF',
+  },
+  3: {
+    face: '#F43F5E',
+    highlight: '#FDA4AF',
+    trim: '#E11D48',
+    shadow: '#9F1239',
+    glow: 'rgba(244, 63, 94, 0.35)',
+    text: '#FFF1F2',
+  },
+};
+
+function getCratePalette(id: number): CratePalette {
+  return CRATE_PALETTES[id] ?? CRATE_PALETTES[1];
+}
+
+function roundRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
+export function renderGameFrame(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  state: RenderFrameState
+): { originX: number; originY: number; tileSize: number } {
+  const { level, time, shakeOffset } = state;
+
+  // Clear full canvas with deep blueprint slate
+  ctx.fillStyle = '#121A26';
+  ctx.fillRect(0, 0, width, height);
+
+  // Subtle background blueprint grid
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.045)';
+  ctx.lineWidth = 1;
+  const bgStep = 36;
+  ctx.beginPath();
+  for (let x = (width % bgStep) / 2; x < width; x += bgStep) {
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, height);
+  }
+  for (let y = (height % bgStep) / 2; y < height; y += bgStep) {
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+  }
+  ctx.stroke();
+
+  // Compute responsive board dimensions
+  const padX = width < 640 ? 16 : 36;
+  const padY = width < 640 ? 16 : 28;
+  const availW = Math.max(180, width - padX * 2);
+  const availH = Math.max(180, height - padY * 2);
+
+  const tileSize = Math.floor(
+    Math.min(availW / level.cols, availH / level.rows, 82)
+  );
+  const boardW = tileSize * level.cols;
+  const boardH = tileSize * level.rows;
+  const originX = Math.floor((width - boardW) / 2 + shakeOffset.x);
+  const originY = Math.floor((height - boardH) / 2 + shakeOffset.y);
+
+  // Outer board drop shadow & frame
+  ctx.save();
+  ctx.fillStyle = 'rgba(6, 10, 18, 0.65)';
+  roundRectPath(
+    ctx,
+    originX - 8,
+    originY - 6,
+    boardW + 16,
+    boardH + 20,
+    18
+  );
+  ctx.fill();
+
+  ctx.fillStyle = '#1D293B';
+  roundRectPath(
+    ctx,
+    originX - 6,
+    originY - 6,
+    boardW + 12,
+    boardH + 12,
+    16
+  );
+  ctx.fill();
+  ctx.restore();
+
+  // 1. Draw Floor Tiles
+  for (let gy = 0; gy < level.rows; gy++) {
+    const row = level.grid[gy];
+    for (let gx = 0; gx < level.cols; gx++) {
+      const ch = row[gx];
+      const tx = originX + gx * tileSize;
+      const ty = originY + gy * tileSize;
+
+      if (ch !== '#') {
+        const isEven = (gx + gy) % 2 === 0;
+        ctx.fillStyle = isEven ? '#223146' : '#26374E';
+        ctx.fillRect(tx, ty, tileSize, tileSize);
+
+        // Subtle tile bevel line
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.035)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(tx + 0.5, ty + 0.5, tileSize - 1, tileSize - 1);
+
+        // Tiny floor corner rivets
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
+        const rOff = Math.max(3, tileSize * 0.09);
+        ctx.fillRect(tx + rOff, ty + rOff, 2, 2);
+        ctx.fillRect(tx + tileSize - rOff - 2, ty + tileSize - rOff - 2, 2, 2);
+      }
+    }
+  }
+
+  // 2. Draw Patrol Hazard Tracks (painted on floor)
+  for (const h of state.hazards) {
+    const sx = originX + (h.start.x + 0.5) * tileSize;
+    const sy = originY + (h.start.y + 0.5) * tileSize;
+    const ex = originX + (h.end.x + 0.5) * tileSize;
+    const ey = originY + (h.end.y + 0.5) * tileSize;
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.24)';
+    ctx.lineWidth = Math.max(6, tileSize * 0.16);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(248, 113, 113, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 6]);
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 3. Draw Target Zones
+  for (const target of state.targets) {
+    const tx = originX + target.x * tileSize;
+    const ty = originY + target.y * tileSize;
+    const pal = getCratePalette(target.id);
+
+    const crateHere = state.crates.find(
+      (c) => c.x === target.x && c.y === target.y
+    );
+    const isMatched = crateHere?.id === target.id;
+    const isMismatched = crateHere !== undefined && crateHere.id !== target.id;
+
+    const pad = Math.max(4, tileSize * 0.1);
+    const px = tx + pad;
+    const py = ty + pad;
+    const ps = tileSize - pad * 2;
+    const pulse = 0.5 + 0.5 * Math.sin(time * 3.5 + target.id);
+
+    ctx.save();
+    // Recessed floor pad base
+    ctx.fillStyle = isMatched
+      ? 'rgba(16, 185, 129, 0.22)'
+      : isMismatched
+        ? 'rgba(239, 68, 68, 0.22)'
+        : 'rgba(15, 23, 42, 0.45)';
+    roundRectPath(ctx, px, py, ps, ps, tileSize * 0.16);
+    ctx.fill();
+
+    // Dashed target border
+    ctx.strokeStyle = isMatched
+      ? '#10B981'
+      : isMismatched
+        ? '#EF4444'
+        : pal.highlight;
+    ctx.globalAlpha = isMatched ? 1 : 0.45 + pulse * 0.45;
+    ctx.lineWidth = Math.max(2, tileSize * 0.055);
+    ctx.setLineDash(isMatched ? [] : [tileSize * 0.13, tileSize * 0.09]);
+    roundRectPath(ctx, px, py, ps, ps, tileSize * 0.16);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Target corner ticks & number stencil
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = isMatched ? '#34D399' : pal.highlight;
+    ctx.font = `800 ${Math.round(tileSize * 0.42)}px Outfit, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      String(target.id),
+      tx + tileSize / 2,
+      ty + tileSize / 2 + 1
+    );
+    ctx.restore();
+  }
+
+  // 4. Draw Dynamic Timed Gates
+  for (const gate of state.gates) {
+    const tx = originX + gate.x * tileSize;
+    const ty = originY + gate.y * tileSize;
+    const pad = Math.max(3, tileSize * 0.06);
+    const gx = tx + pad;
+    const gy = ty + pad;
+    const gs = tileSize - pad * 2;
+
+    ctx.save();
+    if (gate.isOpen) {
+      // Retracted open floor grate
+      ctx.fillStyle = gate.isWarning
+        ? 'rgba(245, 158, 11, 0.2)'
+        : 'rgba(16, 185, 129, 0.14)';
+      roundRectPath(ctx, gx, gy, gs, gs, tileSize * 0.12);
+      ctx.fill();
+
+      ctx.strokeStyle = gate.isWarning ? '#F59E0B' : '#10B981';
+      ctx.lineWidth = Math.max(2, tileSize * 0.045);
+      roundRectPath(ctx, gx, gy, gs, gs, tileSize * 0.12);
+      ctx.stroke();
+
+      // Countdown progress arc in center
+      const cx = tx + tileSize / 2;
+      const cy = ty + tileSize / 2;
+      const radius = tileSize * 0.22;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.5)';
+      ctx.lineWidth = Math.max(3, tileSize * 0.06);
+      ctx.stroke();
+
+      const remainingRatio = Math.max(0, 1 - gate.phaseProgress);
+      ctx.beginPath();
+      ctx.arc(
+        cx,
+        cy,
+        radius,
+        -Math.PI / 2,
+        -Math.PI / 2 + Math.PI * 2 * remainingRatio
+      );
+      ctx.strokeStyle = gate.isWarning ? '#FBBF24' : '#34D399';
+      ctx.lineWidth = Math.max(3, tileSize * 0.06);
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      if (gate.isWarning && Math.floor(time * 10) % 2 === 0) {
+        ctx.fillStyle = '#FBBF24';
+        ctx.font = `800 ${Math.round(tileSize * 0.24)}px Outfit, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('!', cx, cy + 1);
+      }
+    } else {
+      // Closed raised pneumatic barrier
+      ctx.fillStyle = '#0F172A';
+      roundRectPath(ctx, gx, gy + 2, gs, gs, tileSize * 0.14);
+      ctx.fill();
+
+      ctx.fillStyle = '#475569';
+      roundRectPath(ctx, gx, gy, gs, gs * 0.9, tileSize * 0.14);
+      ctx.fill();
+
+      // Hazard diagonal stripes clipped inside closed barrier
+      ctx.save();
+      roundRectPath(ctx, gx + 2, gy + 2, gs - 4, gs * 0.86 - 4, tileSize * 0.1);
+      ctx.clip();
+      ctx.fillStyle = '#EF4444';
+      const stripeW = Math.max(6, tileSize * 0.14);
+      for (let i = -gs; i < gs * 2; i += stripeW * 2) {
+        ctx.beginPath();
+        ctx.moveTo(gx + i, gy + gs);
+        ctx.lineTo(gx + i + stripeW, gy + gs);
+        ctx.lineTo(gx + i + stripeW + gs * 0.7, gy);
+        ctx.lineTo(gx + i + gs * 0.7, gy);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Center lock indicator + arc until open
+      const cx = tx + tileSize / 2;
+      const cy = ty + tileSize * 0.46;
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.arc(cx, cy, tileSize * 0.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      const openRatio = Math.min(1, gate.phaseProgress);
+      ctx.beginPath();
+      ctx.arc(
+        cx,
+        cy,
+        tileSize * 0.16,
+        -Math.PI / 2,
+        -Math.PI / 2 + Math.PI * 2 * openRatio
+      );
+      ctx.strokeStyle = '#94A3B8';
+      ctx.lineWidth = Math.max(2, tileSize * 0.05);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 5. Draw Walls & Static Obstacles
+  for (let gy = 0; gy < level.rows; gy++) {
+    const row = level.grid[gy];
+    for (let gx = 0; gx < level.cols; gx++) {
+      const ch = row[gx];
+      const tx = originX + gx * tileSize;
+      const ty = originY + gy * tileSize;
+
+      if (ch === '#') {
+        // Wall shadow on tile below if floor
+        if (gy + 1 < level.rows && level.grid[gy + 1][gx] !== '#') {
+          ctx.fillStyle = 'rgba(7, 11, 20, 0.4)';
+          ctx.fillRect(tx, ty + tileSize, tileSize, Math.max(5, tileSize * 0.13));
+        }
+
+        // Wall main body
+        ctx.fillStyle = '#2B3A4E';
+        ctx.fillRect(tx, ty, tileSize, tileSize);
+
+        // Top bevel face
+        const inset = Math.max(2, tileSize * 0.07);
+        ctx.fillStyle = '#3F5470';
+        roundRectPath(
+          ctx,
+          tx + inset * 0.5,
+          ty + inset * 0.5,
+          tileSize - inset,
+          tileSize * 0.78,
+          tileSize * 0.1
+        );
+        ctx.fill();
+
+        // Top highlight edge
+        ctx.fillStyle = '#577091';
+        ctx.fillRect(
+          tx + inset,
+          ty + inset * 0.6,
+          tileSize - inset * 2,
+          Math.max(2, tileSize * 0.06)
+        );
+      } else if (ch === 'O') {
+        // Static Obstacle Pillar
+        const pad = Math.max(4, tileSize * 0.08);
+        const ox = tx + pad;
+        const oy = ty + pad;
+        const os = tileSize - pad * 2;
+
+        // Shadow
+        ctx.fillStyle = 'rgba(7, 11, 20, 0.45)';
+        roundRectPath(ctx, ox, oy + 4, os, os, tileSize * 0.18);
+        ctx.fill();
+
+        // Pillar base
+        ctx.fillStyle = '#334155';
+        roundRectPath(ctx, ox, oy, os, os, tileSize * 0.18);
+        ctx.fill();
+
+        // Top metal cap
+        ctx.fillStyle = '#475569';
+        roundRectPath(
+          ctx,
+          ox + 3,
+          oy + 2,
+          os - 6,
+          os * 0.78,
+          tileSize * 0.14
+        );
+        ctx.fill();
+
+        // Cross bolt emblem
+        ctx.strokeStyle = '#94A3B8';
+        ctx.lineWidth = Math.max(2, tileSize * 0.05);
+        ctx.lineCap = 'round';
+        const cPad = os * 0.3;
+        ctx.beginPath();
+        ctx.moveTo(ox + cPad, oy + os * 0.42 - os * 0.14);
+        ctx.lineTo(ox + os - cPad, oy + os * 0.42 + os * 0.14);
+        ctx.moveTo(ox + os - cPad, oy + os * 0.42 - os * 0.14);
+        ctx.lineTo(ox + cPad, oy + os * 0.42 + os * 0.14);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // 6. Draw Numbered Crates
+  for (const crate of state.crates) {
+    const pal = getCratePalette(crate.id);
+    const targetHere = state.targets.find(
+      (t) => t.x === crate.x && t.y === crate.y
+    );
+    const isMatched = targetHere?.id === crate.id;
+    const isMismatched = targetHere !== undefined && targetHere.id !== crate.id;
+
+    const cx = originX + (crate.renderX + 0.5) * tileSize;
+    const cy = originY + (crate.renderY + 0.5) * tileSize;
+
+    const sq = crate.squash;
+    const scaleX = 1 + sq * 0.14;
+    const scaleY = 1 - sq * 0.12;
+    const boxSize = tileSize * 0.8;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(scaleX, scaleY);
+
+    // Glow if matched
+    if (isMatched) {
+      ctx.shadowColor = '#10B981';
+      ctx.shadowBlur = 16;
+    } else {
+      ctx.fillStyle = 'rgba(7, 11, 20, 0.45)';
+      roundRectPath(
+        ctx,
+        -boxSize / 2,
+        -boxSize / 2 + 5,
+        boxSize,
+        boxSize,
+        tileSize * 0.16
+      );
+      ctx.fill();
+    }
+
+    // Crate outer trim / base
+    ctx.fillStyle = pal.shadow;
+    roundRectPath(
+      ctx,
+      -boxSize / 2,
+      -boxSize / 2,
+      boxSize,
+      boxSize,
+      tileSize * 0.16
+    );
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // Crate top face
+    const facePad = Math.max(2, boxSize * 0.06);
+    ctx.fillStyle = pal.face;
+    roundRectPath(
+      ctx,
+      -boxSize / 2 + facePad,
+      -boxSize / 2 + facePad,
+      boxSize - facePad * 2,
+      boxSize - facePad * 2.4,
+      tileSize * 0.12
+    );
+    ctx.fill();
+
+    // Top highlight bevel
+    ctx.fillStyle = pal.highlight;
+    roundRectPath(
+      ctx,
+      -boxSize / 2 + facePad * 1.6,
+      -boxSize / 2 + facePad * 1.4,
+      boxSize - facePad * 3.2,
+      Math.max(3, boxSize * 0.1),
+      4
+    );
+    ctx.fill();
+
+    // Diagonal brace wood/metal lines
+    ctx.strokeStyle = pal.trim;
+    ctx.lineWidth = Math.max(2, tileSize * 0.04);
+    const inner = boxSize * 0.34;
+    ctx.beginPath();
+    ctx.moveTo(-inner, -inner);
+    ctx.lineTo(inner, inner);
+    ctx.moveTo(inner, -inner);
+    ctx.lineTo(-inner, inner);
+    ctx.stroke();
+
+    // Center badge circle for crisp number legibility
+    ctx.fillStyle = '#0F172A';
+    ctx.beginPath();
+    ctx.arc(0, -1, boxSize * 0.27, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = isMatched
+      ? '#10B981'
+      : isMismatched
+        ? '#EF4444'
+        : pal.highlight;
+    ctx.lineWidth = Math.max(2, tileSize * 0.04);
+    ctx.stroke();
+
+    // Crate Number
+    ctx.fillStyle = pal.text;
+    ctx.font = `800 ${Math.round(tileSize * 0.34)}px Outfit, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(crate.id), 0, 0);
+
+    // Status corner indicator (Matched checkmark or Mismatch '!')
+    if (isMatched || isMismatched) {
+      const bx = boxSize * 0.33;
+      const by = -boxSize * 0.33;
+      const br = Math.max(7, tileSize * 0.14);
+      ctx.fillStyle = isMatched ? '#10B981' : '#EF4444';
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = Math.max(1.8, tileSize * 0.035);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      if (isMatched) {
+        ctx.moveTo(bx - br * 0.42, by + br * 0.05);
+        ctx.lineTo(bx - br * 0.08, by + br * 0.38);
+        ctx.lineTo(bx + br * 0.45, by - br * 0.34);
+      } else {
+        ctx.moveTo(bx, by - br * 0.38);
+        ctx.lineTo(bx, by + br * 0.1);
+        ctx.moveTo(bx, by + br * 0.38);
+        ctx.lineTo(bx, by + br * 0.4);
+      }
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  // 7. Draw Moving Patrol Hazards
+  for (const h of state.hazards) {
+    const hx = originX + (h.renderX + 0.5) * tileSize;
+    const hy = originY + (h.renderY + 0.5) * tileSize;
+    const rad = tileSize * 0.34;
+
+    ctx.save();
+    ctx.translate(hx, hy);
+
+    // Shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.beginPath();
+    ctx.arc(0, 4, rad, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Spinning outer saw teeth
+    ctx.save();
+    ctx.rotate(h.spinAngle);
+    ctx.fillStyle = '#991B1B';
+    const teeth = 8;
+    ctx.beginPath();
+    for (let i = 0; i < teeth * 2; i++) {
+      const ang = (i * Math.PI) / teeth;
+      const r = i % 2 === 0 ? rad * 1.12 : rad * 0.82;
+      const px = Math.cos(ang) * r;
+      const py = Math.sin(ang) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Guard core body
+    ctx.fillStyle = '#EF4444';
+    ctx.beginPath();
+    ctx.arc(0, 0, rad * 0.76, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Glowing eye/core
+    const pulse = 0.7 + 0.3 * Math.sin(time * 8);
+    ctx.fillStyle = `rgba(254, 226, 226, ${pulse})`;
+    ctx.beginPath();
+    ctx.arc(0, 0, rad * 0.34, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Direction telegraph chevron
+    const dirAngle =
+      h.axis === 'x'
+        ? h.dir > 0
+          ? 0
+          : Math.PI
+        : h.dir > 0
+          ? Math.PI / 2
+          : -Math.PI / 2;
+    ctx.save();
+    ctx.rotate(dirAngle);
+    ctx.translate(rad * 1.18, 0);
+    ctx.fillStyle = '#FCA5A5';
+    ctx.beginPath();
+    ctx.moveTo(tileSize * 0.1, 0);
+    ctx.lineTo(-tileSize * 0.05, -tileSize * 0.08);
+    ctx.lineTo(-tileSize * 0.05, tileSize * 0.08);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  // 8. Draw Player Character ("CrateBuddy")
+  {
+    const p = state.player;
+    const blinkHide =
+      p.invulnTimer > 0 && Math.floor(p.invulnTimer * 14) % 2 === 0;
+
+    if (!blinkHide) {
+      const px = originX + (p.renderX + 0.5) * tileSize;
+      const py = originY + (p.renderY + 0.5) * tileSize;
+      const idleBob = Math.sin(time * 4.5) * (tileSize * 0.025);
+      const sq = p.squash;
+      const scaleX = 1 + sq * 0.18;
+      const scaleY = 1 - sq * 0.15;
+
+      const facingAngles: Record<Direction, number> = {
+        RIGHT: 0,
+        DOWN: Math.PI / 2,
+        LEFT: Math.PI,
+        UP: -Math.PI / 2,
+      };
+      const angle = facingAngles[p.facing];
+      const rad = tileSize * 0.33;
+
+      ctx.save();
+      ctx.translate(px, py + idleBob);
+      ctx.scale(scaleX, scaleY);
+
+      // Ground shadow
+      ctx.fillStyle = 'rgba(7, 11, 20, 0.45)';
+      ctx.beginPath();
+      ctx.ellipse(0, rad * 0.85, rad * 0.88, rad * 0.45, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotate hands & visor to facing direction
+      ctx.save();
+      ctx.rotate(angle);
+
+      // Pushing gloved hands
+      ctx.fillStyle = '#F8FAFC';
+      ctx.strokeStyle = '#1E293B';
+      ctx.lineWidth = Math.max(1.5, tileSize * 0.03);
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.arc(rad * 0.82, side * rad * 0.58, rad * 0.28, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Suit torso/shoulders
+      ctx.fillStyle = '#10B981';
+      ctx.beginPath();
+      ctx.arc(0, 0, rad * 0.92, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#065F46';
+      ctx.lineWidth = Math.max(2, tileSize * 0.045);
+      ctx.stroke();
+
+      // Hard hat / helmet dome
+      ctx.fillStyle = '#FBBF24';
+      ctx.beginPath();
+      ctx.arc(-rad * 0.08, 0, rad * 0.68, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#B45309';
+      ctx.lineWidth = Math.max(1.8, tileSize * 0.035);
+      ctx.stroke();
+
+      // Visor + directional eyes
+      ctx.fillStyle = '#0F172A';
+      roundRectPath(ctx, rad * 0.12, -rad * 0.44, rad * 0.46, rad * 0.88, 6);
+      ctx.fill();
+
+      ctx.fillStyle = '#38BDF8';
+      ctx.beginPath();
+      ctx.arc(rad * 0.36, -rad * 0.2, rad * 0.11, 0, Math.PI * 2);
+      ctx.arc(rad * 0.36, rad * 0.2, rad * 0.11, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+      ctx.restore();
+    }
+  }
+
+  // 9. Draw Particles
+  for (const pt of state.particles) {
+    const px = originX + pt.x * tileSize;
+    const py = originY + pt.y * tileSize;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, pt.alpha);
+    ctx.fillStyle = pt.color;
+    ctx.beginPath();
+    ctx.arc(px, py, pt.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 10. Draw Floating Texts
+  for (const ft of state.floatingTexts) {
+    const fx = originX + ft.x * tileSize;
+    const fy = originY + ft.y * tileSize;
+    const alpha = Math.max(0, 1 - ft.life / ft.maxLife);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = `700 ${Math.max(13, Math.round(tileSize * 0.24))}px Outfit, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 4;
+    ctx.strokeText(ft.text, fx, fy);
+    ctx.fillStyle = ft.color;
+    ctx.fillText(ft.text, fx, fy);
+    ctx.restore();
+  }
+
+  return { originX, originY, tileSize };
+}

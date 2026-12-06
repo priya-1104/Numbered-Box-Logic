@@ -1,0 +1,118 @@
+import React from 'react';
+import { ArrowLeft, CheckCircle2, Play } from 'lucide-react';
+import { LEVELS } from '../game/levels';
+import { PlayerProgress } from '../game/types';
+import { formatDuration } from './HudBar';
+
+interface LevelSelectModalProps {
+  progress: PlayerProgress;
+  onSelectLevel: (levelId: number) => void;
+  onBack: () => void;
+}
+
+export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
+  progress,
+  onSelectLevel,
+  onBack,
+}) => {
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0D1420]/90 p-4 sm:p-6">
+      <div className="w-full max-w-3xl bg-[#1A2536] border border-slate-700/80 rounded-2xl p-6 sm:p-8 shadow-2xl">
+        <div className="flex items-center justify-between gap-4 pb-5 border-b border-slate-700/70">
+          <div>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
+              Select Challenge
+            </h2>
+            <p className="text-sm text-slate-400 mt-1">
+              High Score:{' '}
+              <span className="font-mono font-bold text-amber-400 tabular-nums">
+                {progress.highScore}
+              </span>
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onBack}
+            className="h-10 px-4 inline-flex items-center gap-2 rounded-lg text-sm font-medium bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mt-6">
+          {LEVELS.map((lvl) => {
+            const record = progress.levels[lvl.id];
+            const isCompleted = record?.completed ?? false;
+
+            return (
+              <div
+                key={lvl.id}
+                className="flex flex-col justify-between bg-[#223044] border border-slate-700 rounded-xl p-5 hover:border-amber-400/70 transition-colors"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 text-xs text-slate-400 mb-2">
+                    <span>
+                      Level {lvl.id} · {lvl.difficulty} · {lvl.crates.length}{' '}
+                      Crates
+                    </span>
+                    {isCompleted && (
+                      <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Cleared
+                      </span>
+                    )}
+                  </div>
+
+                  <h3 className="font-display text-xl font-bold text-white">
+                    {lvl.title}
+                  </h3>
+
+                  <p className="text-sm text-slate-300 leading-relaxed mt-2">
+                    {lvl.description}
+                  </p>
+
+                  <div className="grid grid-cols-3 gap-2 mt-4 pt-4 border-t border-slate-700/70 text-xs">
+                    <div>
+                      <div className="text-slate-400">Best Score</div>
+                      <div className="font-mono font-bold text-amber-400 tabular-nums mt-0.5">
+                        {record?.bestScore ? record.bestScore : '—'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-slate-400">Fewest Moves</div>
+                      <div className="font-mono font-bold text-slate-100 tabular-nums mt-0.5">
+                        {record?.bestMoves !== null && record?.bestMoves !== undefined
+                          ? record.bestMoves
+                          : '—'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-slate-400">Best Time</div>
+                      <div className="font-mono font-bold text-slate-100 tabular-nums mt-0.5">
+                        {record?.bestTimeSeconds !== null &&
+                        record?.bestTimeSeconds !== undefined
+                          ? formatDuration(record.bestTimeSeconds)
+                          : '—'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onSelectLevel(lvl.id)}
+                  className="mt-5 w-full h-11 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-bold bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-white"
+                >
+                  <Play className="w-4 h-4 fill-slate-950" />
+                  <span>Play Level {lvl.id}</span>
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
