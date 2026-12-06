@@ -12,6 +12,7 @@ import { LEVELS } from '../game/levels';
 import { isLevelUnlocked } from '../game/storage';
 import { PlayerProgress } from '../game/types';
 import { formatDuration } from './HudBar';
+import { PlayerStatsSection } from './PlayerStatsSection';
 
 interface LevelSelectModalProps {
   progress: PlayerProgress;
@@ -65,7 +66,9 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 mt-6">
+        <PlayerStatsSection progress={progress} className="mt-5" />
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 mt-5">
           {LEVELS.map((lvl) => {
             const record = progress.levels[lvl.id];
             const isCompleted = record?.completed ?? false;

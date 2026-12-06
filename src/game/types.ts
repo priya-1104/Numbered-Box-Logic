@@ -181,9 +181,20 @@ export interface LevelRecord {
 
 export interface PlayerProgress {
   highScore: number;
+  completedGames: number;
+  totalScore: number;
+  bestScore: number;
   soundEnabled: boolean;
   levels: Record<number, LevelRecord>;
   unlockedLevels?: Record<number, boolean>;
+}
+
+export interface PlayerStatsSummary {
+  completedGames: number;
+  totalScore: number;
+  bestScore: number;
+  levelsCompleted: number;
+  totalLevels: number;
 }
 
 export interface VictorySummary {

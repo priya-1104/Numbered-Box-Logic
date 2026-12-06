@@ -1,6 +1,10 @@
 import { GAME_CONFIG } from './config';
 import { getNextLevelId, LEVELS } from './levels';
-import { LevelRecord, PlayerProgress } from './types';
+import {
+  LevelRecord,
+  PlayerProgress,
+  PlayerStatsSummary,
+} from './types';
 
 function createEmptyLevelRecord(): LevelRecord {
   return {
@@ -39,10 +43,13 @@ function buildDefaultUnlocks(
   return unlocks;
 }
 
-function createDefaultProgress(): PlayerProgress {
+export function createDefaultProgress(): PlayerProgress {
   const levels = buildDefaultLevels();
   return {
     highScore: 0,
+    completedGames: 0,
+    totalScore: 0,
+    bestScore: 0,
     soundEnabled: true,
     levels,
     unlockedLevels: buildDefaultUnlocks(levels),
@@ -59,6 +66,25 @@ export function isLevelUnlocked(
       progress.levels[levelId - 1]?.completed ||
       progress.levels[levelId]?.completed
   );
+}
+
+export function getPlayerStats(progress: PlayerProgress): PlayerStatsSummary {
+  const levelsCompleted = LEVELS.filter(
+    (lvl) => progress.levels[lvl.id]?.completed
+  ).length;
+
+  const maxLevelBest = Object.values(progress.levels).reduce(
+    (max, rec) => Math.max(max, rec.bestScore || 0),
+    0
+  );
+
+  return {
+    completedGames: Math.max(progress.completedGames ?? 0, levelsCompleted),
+    totalScore: Math.max(progress.totalScore ?? 0, maxLevelBest),
+    bestScore: Math.max(progress.bestScore ?? 0, maxLevelBest),
+    levelsCompleted,
+    totalLevels: LEVELS.length,
+  };
 }
 
 export function loadProgress(): PlayerProgress {
@@ -81,8 +107,35 @@ export function loadProgress(): PlayerProgress {
       }
     }
 
+    const legacyCompletedCount = Object.values(mergedLevels).filter(
+      (rec) => rec.completed
+    ).length;
+    const legacyTotalBest = Object.values(mergedLevels).reduce(
+      (sum, rec) => sum + (rec.bestScore || 0),
+      0
+    );
+    const legacyMaxSingle = Object.values(mergedLevels).reduce(
+      (max, rec) => Math.max(max, rec.bestScore || 0),
+      0
+    );
+
+    const parsedHigh =
+      typeof parsed.highScore === 'number' ? parsed.highScore : 0;
+
     return {
-      highScore: typeof parsed.highScore === 'number' ? parsed.highScore : 0,
+      highScore: Math.max(parsedHigh, legacyTotalBest),
+      completedGames:
+        typeof parsed.completedGames === 'number'
+          ? Math.max(0, parsed.completedGames)
+          : legacyCompletedCount,
+      totalScore:
+        typeof parsed.totalScore === 'number'
+          ? Math.max(0, parsed.totalScore)
+          : Math.max(parsedHigh, legacyTotalBest),
+      bestScore:
+        typeof parsed.bestScore === 'number'
+          ? Math.max(parsed.bestScore, legacyMaxSingle)
+          : legacyMaxSingle,
       soundEnabled:
         typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true,
       levels: mergedLevels,
@@ -143,10 +196,14 @@ export function recordLevelVictory(
     (sum, rec) => sum + (rec.bestScore || 0),
     0
   );
+  const safeScore = Math.max(0, Math.round(score));
 
   const next: PlayerProgress = {
     ...current,
-    highScore: Math.max(current.highScore, totalBest, score),
+    highScore: Math.max(current.highScore, totalBest, safeScore),
+    completedGames: (current.completedGames ?? 0) + 1,
+    totalScore: (current.totalScore ?? 0) + safeScore,
+    bestScore: Math.max(current.bestScore ?? 0, safeScore),
     levels: nextLevels,
     unlockedLevels: nextUnlocks,
   };

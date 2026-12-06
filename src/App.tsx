@@ -8,6 +8,7 @@ import {
 import { HudBar } from './components/HudBar';
 import { LevelSelectModal } from './components/LevelSelectModal';
 import { Logo } from './components/Logo';
+import { PlayerStatsSection } from './components/PlayerStatsSection';
 import { TouchControls } from './components/TouchControls';
 import { soundFX } from './game/audio';
 import { PuzzleEngine } from './game/engine';
@@ -434,16 +435,16 @@ export default function App() {
 
         {/* Title Screen Overlay */}
         {screen === 'TITLE' && (
-          <div className="absolute inset-0 z-30 flex items-center justify-center md:justify-start bg-gradient-to-r from-[#0E1521]/95 via-[#0E1521]/82 to-[#0E1521]/35 p-6 sm:p-10 md:pl-16">
-            <div className="w-full max-w-lg flex flex-col items-start">
+          <div className="absolute inset-0 z-30 flex items-center justify-center md:justify-start bg-gradient-to-r from-[#0E1521]/95 via-[#0E1521]/82 to-[#0E1521]/35 p-5 sm:p-10 md:pl-16 overflow-y-auto">
+            <div className="w-full max-w-xl flex flex-col items-start my-auto">
               <Logo />
 
-              <p className="mt-5 text-base sm:text-lg text-slate-300 leading-relaxed max-w-md">
+              <p className="mt-4 sm:mt-5 text-base sm:text-lg text-slate-300 leading-relaxed max-w-md">
                 Push numbered crates into their matching target zones around
                 pillars, timed pneumatic gates, and patrolling guard drones.
               </p>
 
-              <div className="mt-5 flex items-center gap-4 text-sm text-slate-400">
+              <div className="mt-4 flex items-center gap-4 text-sm text-slate-400">
                 <span>
                   High Score{' '}
                   <strong className="font-mono text-amber-400 tabular-nums">
@@ -454,7 +455,7 @@ export default function App() {
                 <span>{getTotalLevels()} Handcrafted Levels</span>
               </div>
 
-              <div className="mt-7 flex flex-wrap items-center gap-3">
+              <div className="mt-6 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   onClick={() => startLevel(1)}
@@ -489,8 +490,13 @@ export default function App() {
                 </button>
               </div>
 
-              <p className="mt-7 text-xs sm:text-sm text-slate-400 font-medium">
-                WASD / Arrows Move · Z Undo · R Restart · Esc Pause
+              <PlayerStatsSection
+                progress={progress}
+                className="w-full mt-6"
+              />
+
+              <p className="mt-4 text-xs sm:text-sm text-slate-400 font-medium">
+                WASD / Arrows Move · H Hint · Z Undo · R Restart · Esc Pause
               </p>
             </div>
           </div>
@@ -562,6 +568,7 @@ export default function App() {
       {screen === 'VICTORY' && victorySummary && (
         <VictoryModal
           summary={victorySummary}
+          progress={progress}
           onNextLevel={() => {
             const nextId = getNextLevelId(victorySummary.levelId);
             if (nextId !== null) startLevel(nextId);

@@ -12,8 +12,9 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { HudSnapshot, VictorySummary } from '../game/types';
+import { HudSnapshot, PlayerProgress, VictorySummary } from '../game/types';
 import { formatDuration } from './HudBar';
+import { PlayerStatsSection } from './PlayerStatsSection';
 
 interface PauseModalProps {
   hud: HudSnapshot;
@@ -129,6 +130,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
 
 interface VictoryModalProps {
   summary: VictorySummary;
+  progress: PlayerProgress;
   onNextLevel: () => void;
   onReplay: () => void;
   onLevelSelect: () => void;
@@ -137,6 +139,7 @@ interface VictoryModalProps {
 
 export const VictoryModal: React.FC<VictoryModalProps> = ({
   summary,
+  progress,
   onNextLevel,
   onReplay,
   onLevelSelect,
@@ -246,6 +249,12 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
           {formatDuration(summary.parTimeSeconds)} · Hearts:{' '}
           {summary.heartsRemaining}/{summary.maxHearts}
         </p>
+
+        <PlayerStatsSection
+          progress={progress}
+          variant="compact"
+          className="mt-4"
+        />
 
         <div className="flex flex-col gap-2.5 mt-5">
           {summary.hasNextLevel && (
