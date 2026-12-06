@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Grid2X2,
   Heart,
   Pause,
   RotateCcw,
@@ -8,6 +9,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { HudSnapshot } from '../game/types';
+import { Logo } from './Logo';
 
 interface HudBarProps {
   hud: HudSnapshot;
@@ -16,6 +18,8 @@ interface HudBarProps {
   onUndo: () => void;
   onRestart: () => void;
   onPause: () => void;
+  onLevelSelect: () => void;
+  onTitle: () => void;
   onToggleSound: () => void;
 }
 
@@ -32,30 +36,51 @@ export const HudBar: React.FC<HudBarProps> = ({
   onUndo,
   onRestart,
   onPause,
+  onLevelSelect,
+  onTitle,
   onToggleSound,
 }) => {
   return (
-    <header className="w-full shrink-0 bg-[#182232] border-b border-slate-700/70 px-3 sm:px-6 py-2.5 flex items-center justify-between gap-4 z-20">
-      {/* Left: Level Identity & Match Count */}
-      <div className="flex items-center gap-3 min-w-0">
-        <span className="font-display text-sm sm:text-base font-bold text-white whitespace-nowrap">
-          Level {hud.levelId}
+    <header className="w-full shrink-0 bg-[#182232] border-b border-slate-700/80 px-3 sm:px-5 lg:px-6 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 z-20">
+      {/* Zone 1: Game Title & Level Display */}
+      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+        <button
+          type="button"
+          onClick={onTitle}
+          title="Return to Main Title"
+          aria-label="Numbered Box Logic — Return to Main Title"
+          className="inline-flex items-center gap-2 rounded-lg py-0.5 pr-1 hover:opacity-90 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400 shrink-0"
+        >
+          <Logo iconOnly />
+          <span className="hidden xl:inline font-display text-base font-bold tracking-tight text-white whitespace-nowrap">
+            Numbered Box Logic
+          </span>
+        </button>
+
+        <span className="hidden xl:inline text-slate-600" aria-hidden="true">
+          /
         </span>
-        <span className="hidden md:inline text-slate-500" aria-hidden="true">
-          ·
-        </span>
-        <span className="hidden md:inline text-sm text-slate-300 truncate">
-          {hud.levelTitle}
-        </span>
-        <span className="text-slate-600" aria-hidden="true">
-          ·
-        </span>
-        <span className="font-mono text-xs sm:text-sm font-bold text-emerald-400 tabular-nums whitespace-nowrap">
-          {hud.matchedCount}/{hud.totalCrates} Pads
-        </span>
+
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="font-display text-sm sm:text-base font-bold text-amber-400 whitespace-nowrap">
+            Level {hud.levelId}
+          </span>
+          <span className="hidden md:inline text-slate-500" aria-hidden="true">
+            ·
+          </span>
+          <span className="hidden md:inline text-sm font-medium text-slate-200 truncate max-w-[140px]">
+            {hud.levelTitle}
+          </span>
+          <span className="text-slate-600" aria-hidden="true">
+            ·
+          </span>
+          <span className="font-mono text-xs sm:text-sm font-bold text-emerald-400 tabular-nums whitespace-nowrap">
+            {hud.matchedCount}/{hud.totalCrates}
+          </span>
+        </div>
       </div>
 
-      {/* Center: Tabular Metrics (Score, Timer, Moves, Hearts when hazards exist) */}
+      {/* Zone 2: Score, Moves, Time, Hearts Display */}
       <div className="flex items-center gap-3 sm:gap-5 text-xs sm:text-sm">
         {hud.hasHazards && (
           <div
@@ -65,7 +90,7 @@ export const HudBar: React.FC<HudBarProps> = ({
             {Array.from({ length: hud.maxHearts }).map((_, idx) => (
               <Heart
                 key={idx}
-                className={`w-4 h-4 ${
+                className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${
                   idx < hud.hearts
                     ? 'text-rose-500 fill-rose-500'
                     : 'text-slate-600'
@@ -74,6 +99,20 @@ export const HudBar: React.FC<HudBarProps> = ({
             ))}
           </div>
         )}
+
+        <div className="flex items-baseline gap-1.5 whitespace-nowrap">
+          <span className="text-slate-400">Score</span>
+          <span className="font-mono font-bold text-amber-400 tabular-nums">
+            {hud.score}
+          </span>
+        </div>
+
+        <div className="hidden lg:flex items-baseline gap-1.5 whitespace-nowrap">
+          <span className="text-slate-400">Best</span>
+          <span className="font-mono font-semibold text-slate-300 tabular-nums">
+            {highScore}
+          </span>
+        </div>
 
         <div className="flex items-baseline gap-1.5 whitespace-nowrap">
           <span className="text-slate-400">Moves</span>
@@ -88,24 +127,21 @@ export const HudBar: React.FC<HudBarProps> = ({
             {formatDuration(hud.elapsedSeconds)}
           </span>
         </div>
-
-        <div className="hidden sm:flex items-baseline gap-1.5 whitespace-nowrap">
-          <span className="text-slate-400">Score</span>
-          <span className="font-mono font-bold text-amber-400 tabular-nums">
-            {hud.score}
-          </span>
-        </div>
-
-        <div className="hidden lg:flex items-baseline gap-1.5 whitespace-nowrap">
-          <span className="text-slate-400">Best</span>
-          <span className="font-mono font-semibold text-slate-300 tabular-nums">
-            {highScore}
-          </span>
-        </div>
       </div>
 
-      {/* Right: Functional Action Controls */}
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      {/* Zone 3: Navigation & Gameplay Controls */}
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto sm:ml-0">
+        <button
+          type="button"
+          onClick={onLevelSelect}
+          title="Select Level"
+          aria-label="Select Level"
+          className="h-9 sm:h-10 px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-lg text-xs sm:text-sm font-medium bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
+        >
+          <Grid2X2 className="w-4 h-4" />
+          <span className="hidden lg:inline">Levels</span>
+        </button>
+
         <button
           type="button"
           onClick={onUndo}
@@ -115,7 +151,7 @@ export const HudBar: React.FC<HudBarProps> = ({
           className="h-9 sm:h-10 px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-lg text-xs sm:text-sm font-medium bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
         >
           <Undo2 className="w-4 h-4" />
-          <span className="hidden sm:inline">Undo</span>
+          <span className="hidden md:inline">Undo</span>
         </button>
 
         <button
@@ -126,7 +162,7 @@ export const HudBar: React.FC<HudBarProps> = ({
           className="h-9 sm:h-10 px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-lg text-xs sm:text-sm font-medium bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
         >
           <RotateCcw className="w-4 h-4" />
-          <span className="hidden sm:inline">Restart</span>
+          <span className="hidden md:inline">Restart</span>
         </button>
 
         <button

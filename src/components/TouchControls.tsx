@@ -8,14 +8,14 @@ interface TouchControlsProps {
 
 export const TouchControls: React.FC<TouchControlsProps> = ({ onMove }) => {
   const btnClass =
-    'w-12 h-12 sm:w-13 sm:h-13 rounded-xl bg-slate-800/95 border border-slate-600/80 text-slate-100 active:bg-amber-500 active:text-slate-950 active:scale-95 transition-transform flex items-center justify-center select-none touch-manipulation cursor-pointer shadow-md';
+    'w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-slate-800/95 border border-slate-600/80 text-slate-100 active:bg-amber-500 active:text-slate-950 active:scale-95 transition-transform flex items-center justify-center select-none touch-manipulation cursor-pointer shadow-md focus-visible:outline-2 focus-visible:outline-amber-400';
 
   return (
     <div
-      className="flex md:hidden items-center justify-center py-2.5 px-4 bg-[#16202F] border-t border-slate-800 shrink-0"
+      className="flex lg:hidden items-center justify-center py-2 px-4 bg-[#16202F] border-t border-slate-800 shrink-0"
       aria-label="Touch direction pad"
     >
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
         <div />
         <button
           type="button"
@@ -23,7 +23,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({ onMove }) => {
           aria-label="Move Up"
           className={btnClass}
         >
-          <ArrowUp className="w-6 h-6" />
+          <ArrowUp className="w-5 h-5 sm:w-6 sm:h-6" />
         </button>
         <div />
 
@@ -33,7 +33,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({ onMove }) => {
           aria-label="Move Left"
           className={btnClass}
         >
-          <ArrowLeft className="w-6 h-6" />
+          <ArrowLeft className="w-5 h-5 sm:w-6 sm:h-6" />
         </button>
         <button
           type="button"
@@ -41,7 +41,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({ onMove }) => {
           aria-label="Move Down"
           className={btnClass}
         >
-          <ArrowDown className="w-6 h-6" />
+          <ArrowDown className="w-5 h-5 sm:w-6 sm:h-6" />
         </button>
         <button
           type="button"
@@ -49,7 +49,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({ onMove }) => {
           aria-label="Move Right"
           className={btnClass}
         >
-          <ArrowRight className="w-6 h-6" />
+          <ArrowRight className="w-5 h-5 sm:w-6 sm:h-6" />
         </button>
       </div>
     </div>

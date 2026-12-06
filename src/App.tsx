@@ -57,6 +57,7 @@ export default function App() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<PuzzleEngine | null>(null);
   const screenRef = useRef<GameScreenState>(screen);
+  const prevScreenRef = useRef<GameScreenState>('TITLE');
   const progressRef = useRef<PlayerProgress>(progress);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -171,6 +172,7 @@ export default function App() {
 
   const handleOpenLevelSelect = useCallback(() => {
     soundFX.playClick();
+    prevScreenRef.current = screenRef.current;
     if (screenRef.current === 'PLAYING') {
       engineRef.current?.setPaused(true);
     }
@@ -179,6 +181,21 @@ export default function App() {
 
   const handleBackFromLevelSelect = useCallback(() => {
     soundFX.playClick();
+    const prev = prevScreenRef.current;
+    if (prev === 'PLAYING') {
+      engineRef.current?.setPaused(false);
+      setScreen('PLAYING');
+    } else if (prev === 'PAUSED' || prev === 'VICTORY' || prev === 'GAME_OVER') {
+      setScreen(prev);
+    } else {
+      engineRef.current?.loadLevel(2, true);
+      setScreen('TITLE');
+    }
+  }, []);
+
+  const handleReturnToTitle = useCallback(() => {
+    soundFX.playClick();
+    setVictorySummary(null);
     engineRef.current?.loadLevel(2, true);
     setScreen('TITLE');
   }, []);
@@ -306,6 +323,8 @@ export default function App() {
           onUndo={handleUndo}
           onRestart={handleRestart}
           onPause={handlePause}
+          onLevelSelect={handleOpenLevelSelect}
+          onTitle={handleReturnToTitle}
           onToggleSound={handleToggleSound}
         />
       )}
@@ -388,16 +407,19 @@ export default function App() {
         )}
       </div>
 
-      {/* Subtle Bottom Contextual Hint Strip during Active Play */}
+      {/* Subtle Bottom Contextual Hint & Control Strip during Active Play */}
       {screen === 'PLAYING' && (
-        <div className="shrink-0 bg-[#151F2E] border-t border-slate-800/90 px-4 py-2 text-center">
-          <p className="text-xs sm:text-sm text-slate-300 truncate">
+        <div className="shrink-0 bg-[#151F2E] border-t border-slate-800/90 px-4 sm:px-6 py-2 flex items-center justify-between gap-4">
+          <p className="text-xs sm:text-sm text-slate-300 truncate mx-auto lg:mx-0">
             {currentHint}
+          </p>
+          <p className="hidden lg:block text-xs text-slate-400 whitespace-nowrap shrink-0">
+            WASD / Arrows Move · Z Undo · R Restart · Esc Pause
           </p>
         </div>
       )}
 
-      {/* Mobile Touch Controls */}
+      {/* Mobile & Tablet Touch Controls */}
       {screen === 'PLAYING' && <TouchControls onMove={handleMove} />}
 
       {/* Modals */}
@@ -416,6 +438,7 @@ export default function App() {
           onResume={handleResume}
           onRestart={handleRestart}
           onLevelSelect={handleOpenLevelSelect}
+          onTitle={handleReturnToTitle}
           onToggleSound={handleToggleSound}
         />
       )}
@@ -429,6 +452,7 @@ export default function App() {
           }}
           onReplay={() => startLevel(victorySummary.levelId)}
           onLevelSelect={handleOpenLevelSelect}
+          onTitle={handleReturnToTitle}
         />
       )}
 
@@ -438,6 +462,7 @@ export default function App() {
           hud={hud}
           onRetry={handleRestart}
           onLevelSelect={handleOpenLevelSelect}
+          onTitle={handleReturnToTitle}
         />
       )}
     </div>

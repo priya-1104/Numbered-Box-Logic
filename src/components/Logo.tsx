@@ -2,14 +2,20 @@ import React from 'react';
 
 interface LogoProps {
   compact?: boolean;
+  iconOnly?: boolean;
 }
 
-export const Logo: React.FC<LogoProps> = ({ compact = false }) => {
+export const Logo: React.FC<LogoProps> = ({
+  compact = false,
+  iconOnly = false,
+}) => {
+  const iconSize = iconOnly ? 30 : compact ? 34 : 56;
+
   return (
-    <div className="flex items-center gap-3.5 select-none">
+    <div className="flex items-center gap-3 select-none min-w-0">
       <svg
-        width={compact ? 36 : 56}
-        height={compact ? 36 : 56}
+        width={iconSize}
+        height={iconSize}
         viewBox="0 0 64 64"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
@@ -52,7 +58,14 @@ export const Logo: React.FC<LogoProps> = ({ compact = false }) => {
           strokeWidth="2.5"
         />
         <rect x="12" y="27" width="24" height="24" rx="4" fill="#F59E0B" />
-        <circle cx="24" cy="39" r="9" fill="#0F172A" stroke="#FCD34D" strokeWidth="1.5" />
+        <circle
+          cx="24"
+          cy="39"
+          r="9"
+          fill="#0F172A"
+          stroke="#FCD34D"
+          strokeWidth="1.5"
+        />
         <text
           x="24"
           y="44"
@@ -75,23 +88,24 @@ export const Logo: React.FC<LogoProps> = ({ compact = false }) => {
         />
       </svg>
 
-      {compact ? (
-        <span className="font-display text-lg font-bold tracking-tight text-slate-100 whitespace-nowrap">
-          Numbered Box Logic
-        </span>
-      ) : (
-        <div className="flex flex-col">
-          <h1
-            className="font-display text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.05]"
-            style={{ textWrap: 'balance' }}
-          >
+      {!iconOnly &&
+        (compact ? (
+          <span className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-100 whitespace-nowrap">
             Numbered Box Logic
-          </h1>
-          <span className="font-display text-base sm:text-xl font-semibold text-amber-400 tracking-wide mt-1">
-            Brain Challenge
           </span>
-        </div>
-      )}
+        ) : (
+          <div className="flex flex-col">
+            <h1
+              className="font-display text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.05]"
+              style={{ textWrap: 'balance' }}
+            >
+              Numbered Box Logic
+            </h1>
+            <span className="font-display text-base sm:text-xl font-semibold text-amber-400 tracking-wide mt-1">
+              Brain Challenge
+            </span>
+          </div>
+        ))}
     </div>
   );
 };

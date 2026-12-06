@@ -2,6 +2,7 @@ import React from 'react';
 import {
   ArrowRight,
   Grid2X2,
+  Home,
   Play,
   RotateCcw,
   ShieldAlert,
@@ -18,6 +19,7 @@ interface PauseModalProps {
   onResume: () => void;
   onRestart: () => void;
   onLevelSelect: () => void;
+  onTitle: () => void;
   onToggleSound: () => void;
 }
 
@@ -27,6 +29,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onResume,
   onRestart,
   onLevelSelect,
+  onTitle,
   onToggleSound,
 }) => {
   return (
@@ -39,7 +42,13 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           Game Paused
         </h2>
 
-        <div className="flex items-center gap-5 mt-4 py-3 border-y border-slate-700/70 text-sm">
+        <div className="flex items-center justify-between gap-4 mt-4 py-3 border-y border-slate-700/70 text-sm">
+          <div>
+            <span className="text-slate-400">Score </span>
+            <span className="font-mono font-bold text-amber-400 tabular-nums">
+              {hud.score}
+            </span>
+          </div>
           <div>
             <span className="text-slate-400">Moves </span>
             <span className="font-mono font-bold text-white tabular-nums">
@@ -50,12 +59,6 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             <span className="text-slate-400">Time </span>
             <span className="font-mono font-bold text-white tabular-nums">
               {formatDuration(hud.elapsedSeconds)}
-            </span>
-          </div>
-          <div>
-            <span className="text-slate-400">Pads </span>
-            <span className="font-mono font-bold text-emerald-400 tabular-nums">
-              {hud.matchedCount}/{hud.totalCrates}
             </span>
           </div>
         </div>
@@ -97,14 +100,25 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={onLevelSelect}
-            className="h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium bg-transparent text-slate-300 hover:text-white hover:bg-slate-800/70 transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <Grid2X2 className="w-4 h-4" />
-            <span>Level Select</span>
-          </button>
+          <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={onLevelSelect}
+              className="h-10 px-3 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium bg-transparent text-slate-300 border border-slate-700/70 hover:text-white hover:bg-slate-800/70 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Grid2X2 className="w-4 h-4" />
+              <span>Levels</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onTitle}
+              className="h-10 px-3 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium bg-transparent text-slate-300 border border-slate-700/70 hover:text-white hover:bg-slate-800/70 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Home className="w-4 h-4" />
+              <span>Main Title</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -116,6 +130,7 @@ interface VictoryModalProps {
   onNextLevel: () => void;
   onReplay: () => void;
   onLevelSelect: () => void;
+  onTitle: () => void;
 }
 
 export const VictoryModal: React.FC<VictoryModalProps> = ({
@@ -123,6 +138,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
   onNextLevel,
   onReplay,
   onLevelSelect,
+  onTitle,
 }) => {
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0D1420]/85 p-4">
@@ -137,7 +153,9 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
               {summary.isNewBest ? ' · New Best Score' : ''}
             </div>
             <h2 className="font-display text-2xl font-bold text-white">
-              {summary.hasNextLevel ? 'Puzzle Solved!' : 'All Challenges Cleared!'}
+              {summary.hasNextLevel
+                ? 'Puzzle Solved!'
+                : 'All Challenges Cleared!'}
             </h2>
           </div>
         </div>
@@ -165,7 +183,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
 
         <p className="text-xs text-slate-400 mt-3">
           Par target: {summary.parMoves} moves ·{' '}
-          {formatDuration(summary.parTimeSeconds)} · Remaining Hearts:{' '}
+          {formatDuration(summary.parTimeSeconds)} · Hearts:{' '}
           {summary.heartsRemaining}/{summary.maxHearts}
         </p>
 
@@ -199,16 +217,24 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
             <span>Play Again</span>
           </button>
 
-          {summary.hasNextLevel && (
+          <div className="grid grid-cols-2 gap-2.5 pt-1">
             <button
               type="button"
               onClick={onLevelSelect}
-              className="h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium bg-transparent text-slate-300 hover:text-white hover:bg-slate-800/70 transition-colors whitespace-nowrap cursor-pointer"
+              className="h-10 px-3 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium bg-transparent text-slate-300 border border-slate-700/70 hover:text-white hover:bg-slate-800/70 transition-colors whitespace-nowrap cursor-pointer"
             >
               <Grid2X2 className="w-4 h-4" />
-              <span>Level Select</span>
+              <span>Levels</span>
             </button>
-          )}
+            <button
+              type="button"
+              onClick={onTitle}
+              className="h-10 px-3 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium bg-transparent text-slate-300 border border-slate-700/70 hover:text-white hover:bg-slate-800/70 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Home className="w-4 h-4" />
+              <span>Main Title</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -220,6 +246,7 @@ interface GameOverModalProps {
   hud: HudSnapshot;
   onRetry: () => void;
   onLevelSelect: () => void;
+  onTitle: () => void;
 }
 
 export const GameOverModal: React.FC<GameOverModalProps> = ({
@@ -227,6 +254,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   hud,
   onRetry,
   onLevelSelect,
+  onTitle,
 }) => {
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0D1420]/85 p-4">
@@ -247,7 +275,13 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 
         <p className="text-sm text-slate-300 mt-4">{reason}</p>
 
-        <div className="flex items-center gap-5 mt-4 py-3 border-y border-slate-700/70 text-sm">
+        <div className="flex items-center justify-between gap-4 mt-4 py-3 border-y border-slate-700/70 text-sm">
+          <div>
+            <span className="text-slate-400">Score </span>
+            <span className="font-mono font-bold text-amber-400 tabular-nums">
+              {hud.score}
+            </span>
+          </div>
           <div>
             <span className="text-slate-400">Moves </span>
             <span className="font-mono font-bold text-white tabular-nums">
@@ -258,12 +292,6 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             <span className="text-slate-400">Time </span>
             <span className="font-mono font-bold text-white tabular-nums">
               {formatDuration(hud.elapsedSeconds)}
-            </span>
-          </div>
-          <div>
-            <span className="text-slate-400">Matched </span>
-            <span className="font-mono font-bold text-emerald-400 tabular-nums">
-              {hud.matchedCount}/{hud.totalCrates}
             </span>
           </div>
         </div>
@@ -278,14 +306,24 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             <span>Retry Level</span>
           </button>
 
-          <button
-            type="button"
-            onClick={onLevelSelect}
-            className="h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold bg-slate-800 text-slate-100 border border-slate-700 hover:bg-slate-700 transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <Grid2X2 className="w-4 h-4" />
-            <span>Level Select</span>
-          </button>
+          <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={onLevelSelect}
+              className="h-10 px-3 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold bg-slate-800 text-slate-100 border border-slate-700 hover:bg-slate-700 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Grid2X2 className="w-4 h-4" />
+              <span>Levels</span>
+            </button>
+            <button
+              type="button"
+              onClick={onTitle}
+              className="h-10 px-3 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium bg-transparent text-slate-300 border border-slate-700/70 hover:text-white hover:bg-slate-800/70 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Home className="w-4 h-4" />
+              <span>Main Title</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
