@@ -8,6 +8,7 @@ import {
   pixelToGridCell,
 } from './grid';
 import { getLevelById, hasNextLevel } from './levels';
+import { validatePuzzleNumbers } from './numberGenerator';
 import { renderGameFrame } from './renderer';
 import {
   computeLiveScore,
@@ -149,12 +150,20 @@ export class PuzzleEngine {
     }
   }
 
-  public loadLevel(levelId: number, ambient = false): void {
+  public loadLevel(levelOrId: number | LevelConfig, ambient = false): void {
     if (this.victoryTimeoutId !== null) {
       window.clearTimeout(this.victoryTimeoutId);
       this.victoryTimeoutId = null;
     }
-    this.level = getLevelById(levelId);
+    const candidate =
+      typeof levelOrId === 'number' ? getLevelById(levelOrId) : levelOrId;
+    const validation = validatePuzzleNumbers(candidate.crates, candidate.targets);
+    if (!validation.valid) {
+      throw new Error(
+        `Invalid level numbers for Level ${candidate.id}: ${validation.errors.join(' ')}`
+      );
+    }
+    this.level = candidate;
     this.isAmbient = ambient;
     this.isPlaying = !ambient;
     this.isPaused = false;
@@ -551,14 +560,21 @@ export class PuzzleEngine {
 
   private updateTutorialProgress(): void {
     if (this.level.id === 1) {
-      const c1 = this.crates.find((c) => c.id === 1);
-      const t1 = this.level.targets.find((t) => t.id === 1);
-      if (c1 && t1 && c1.x === t1.x && c1.y === t1.y) {
+      const firstCrate = this.crates[0];
+      const firstTarget = firstCrate
+        ? this.level.targets.find((t) => t.id === firstCrate.id)
+        : undefined;
+      if (
+        firstCrate &&
+        firstTarget &&
+        firstCrate.x === firstTarget.x &&
+        firstCrate.y === firstTarget.y
+      ) {
         this.tutorialStep = 2;
       } else if (this.moves >= 4) {
         this.tutorialStep = 1;
       }
-    } else if (this.level.id === 2) {
+    } else {
       const matched = this.getMatchedCount();
       if (matched >= 2) this.tutorialStep = 2;
       else if (matched >= 1 || this.moves >= 8) this.tutorialStep = 1;

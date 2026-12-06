@@ -11,7 +11,12 @@ import { Logo } from './components/Logo';
 import { TouchControls } from './components/TouchControls';
 import { soundFX } from './game/audio';
 import { PuzzleEngine } from './game/engine';
-import { getLevelById, getNextLevelId, getTotalLevels } from './game/levels';
+import {
+  createGeneratedLevel,
+  getLevelById,
+  getNextLevelId,
+  getTotalLevels,
+} from './game/levels';
 import {
   loadProgress,
   recordLevelVictory,
@@ -21,6 +26,7 @@ import {
   Direction,
   GameScreenState,
   HudSnapshot,
+  LevelConfig,
   PlayerProgress,
   VictorySummary,
 } from './game/types';
@@ -58,6 +64,7 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<PuzzleEngine | null>(null);
+  const activeLevelConfigRef = useRef<LevelConfig | null>(null);
   const screenRef = useRef<GameScreenState>(screen);
   const prevScreenRef = useRef<GameScreenState>('TITLE');
   const progressRef = useRef<PlayerProgress>(progress);
@@ -126,7 +133,18 @@ export default function App() {
   const startLevel = useCallback((levelId: number) => {
     soundFX.playClick();
     setVictorySummary(null);
-    engineRef.current?.loadLevel(levelId, false);
+    const config = getLevelById(levelId);
+    activeLevelConfigRef.current = config;
+    engineRef.current?.loadLevel(config, false);
+    setScreen('PLAYING');
+  }, []);
+
+  const startGeneratedLevel = useCallback((baseLevelId: number) => {
+    soundFX.playClick();
+    setVictorySummary(null);
+    const generated = createGeneratedLevel(baseLevelId);
+    activeLevelConfigRef.current = generated;
+    engineRef.current?.loadLevel(generated, false);
     setScreen('PLAYING');
   }, []);
 
@@ -160,8 +178,9 @@ export default function App() {
   const handleRestart = useCallback(() => {
     soundFX.playClick();
     setVictorySummary(null);
-    const currentLvl = hud.levelId;
-    engineRef.current?.loadLevel(currentLvl, false);
+    const currentConfig =
+      activeLevelConfigRef.current ?? getLevelById(hud.levelId);
+    engineRef.current?.loadLevel(currentConfig, false);
     setScreen('PLAYING');
   }, [hud.levelId]);
 
@@ -337,7 +356,8 @@ export default function App() {
     engineRef.current?.handlePointerClick(e.clientX, e.clientY);
   };
 
-  const activeLevel = getLevelById(hud.levelId);
+  const activeLevel =
+    engineRef.current?.getCurrentLevel() ?? getLevelById(hud.levelId);
   const currentHint =
     hud.statusMessage ??
     activeLevel.tutorialHints[
@@ -467,6 +487,7 @@ export default function App() {
         <LevelSelectModal
           progress={progress}
           onSelectLevel={startLevel}
+          onSelectGeneratedLevel={startGeneratedLevel}
           onBack={handleBackFromLevelSelect}
         />
       )}
@@ -490,7 +511,7 @@ export default function App() {
             const nextId = getNextLevelId(victorySummary.levelId);
             if (nextId !== null) startLevel(nextId);
           }}
-          onReplay={() => startLevel(victorySummary.levelId)}
+          onReplay={() => handleRestart()}
           onLevelSelect={handleOpenLevelSelect}
           onTitle={handleReturnToTitle}
         />

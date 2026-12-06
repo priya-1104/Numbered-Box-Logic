@@ -1,3 +1,4 @@
+import { createRemixedLevel, createSeededRng } from './numberGenerator';
 import { LevelConfig } from './types';
 
 export const LEVELS: LevelConfig[] = [
@@ -132,5 +133,15 @@ export function hasNextLevel(currentId: number): boolean {
 
 export function getTotalLevels(): number {
   return LEVELS.length;
+}
+
+export function createGeneratedLevel(
+  baseLevelId: number,
+  seed?: number
+): LevelConfig {
+  const base = getLevelById(baseLevelId);
+  const rng =
+    seed !== undefined ? createSeededRng(seed) : Math.random;
+  return createRemixedLevel(base, { min: 1, max: 9, rng, sorted: true });
 }
 

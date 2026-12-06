@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, CheckCircle2, Play } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Play, Shuffle } from 'lucide-react';
 import { LEVELS } from '../game/levels';
 import { PlayerProgress } from '../game/types';
 import { formatDuration } from './HudBar';
@@ -7,17 +7,19 @@ import { formatDuration } from './HudBar';
 interface LevelSelectModalProps {
   progress: PlayerProgress;
   onSelectLevel: (levelId: number) => void;
+  onSelectGeneratedLevel: (levelId: number) => void;
   onBack: () => void;
 }
 
 export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
   progress,
   onSelectLevel,
+  onSelectGeneratedLevel,
   onBack,
 }) => {
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0D1420]/90 p-4 sm:p-6">
-      <div className="w-full max-w-3xl bg-[#1A2536] border border-slate-700/80 rounded-2xl p-6 sm:p-8 shadow-2xl">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0D1420]/90 p-4 sm:p-6 overflow-y-auto">
+      <div className="w-full max-w-3xl bg-[#1A2536] border border-slate-700/80 rounded-2xl p-6 sm:p-8 shadow-2xl my-auto">
         <div className="flex items-center justify-between gap-4 pb-5 border-b border-slate-700/70">
           <div>
             <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
@@ -83,7 +85,8 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
                     <div>
                       <div className="text-slate-400">Fewest Moves</div>
                       <div className="font-mono font-bold text-slate-100 tabular-nums mt-0.5">
-                        {record?.bestMoves !== null && record?.bestMoves !== undefined
+                        {record?.bestMoves !== null &&
+                        record?.bestMoves !== undefined
                           ? record.bestMoves
                           : '—'}
                       </div>
@@ -100,14 +103,26 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => onSelectLevel(lvl.id)}
-                  className="mt-5 w-full h-11 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-bold bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-white"
-                >
-                  <Play className="w-4 h-4 fill-slate-950" />
-                  <span>Play Level {lvl.id}</span>
-                </button>
+                <div className="mt-5 flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onSelectLevel(lvl.id)}
+                    className="flex-1 h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-bold bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-white"
+                  >
+                    <Play className="w-4 h-4 fill-slate-950" />
+                    <span>Play Level {lvl.id}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onSelectGeneratedLevel(lvl.id)}
+                    title={`Play Level ${lvl.id} with freshly generated valid box numbers`}
+                    className="h-11 px-3.5 inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-100 border border-slate-600/80 hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
+                  >
+                    <Shuffle className="w-4 h-4 text-sky-400" />
+                    <span>New Numbers</span>
+                  </button>
+                </div>
               </div>
             );
           })}
