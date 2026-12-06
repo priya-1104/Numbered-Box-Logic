@@ -46,6 +46,9 @@ const INITIAL_HUD: HudSnapshot = {
   maxHearts: 3,
   hasHazards: false,
   canUndo: false,
+  hintsRemaining: 3,
+  maxHints: 3,
+  hasActiveHint: false,
   selectedCrateId: null,
   statusMessage: null,
   tutorialStep: 0,
@@ -191,6 +194,10 @@ export default function App() {
     setScreen('PLAYING');
   }, [hud.levelId]);
 
+  const handleHint = useCallback(() => {
+    engineRef.current?.requestHint();
+  }, []);
+
   const handleUndo = useCallback(() => {
     engineRef.current?.undo();
   }, []);
@@ -279,6 +286,8 @@ export default function App() {
         handleMove('LEFT');
       } else if (key === 'ArrowRight' || lower === 'd') {
         handleMove('RIGHT');
+      } else if (lower === 'h') {
+        handleHint();
       } else if (lower === 'z' || key === 'Backspace') {
         handleUndo();
       } else if (lower === 'r') {
@@ -309,6 +318,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [
+    handleHint,
     handleMove,
     handlePause,
     handleRestart,
@@ -394,6 +404,7 @@ export default function App() {
           hud={hud}
           highScore={progress.highScore}
           soundEnabled={progress.soundEnabled}
+          onHint={handleHint}
           onUndo={handleUndo}
           onRestart={handleRestart}
           onPause={handlePause}
@@ -518,7 +529,7 @@ export default function App() {
             </p>
           </div>
           <p className="hidden lg:block text-xs text-slate-400 whitespace-nowrap shrink-0">
-            WASD / Arrows / Click Box · Z Undo · R Restart · Esc Pause
+            WASD / Arrows / Click Box · H Hint · Z Undo · R Restart · Esc Pause
           </p>
         </div>
       )}

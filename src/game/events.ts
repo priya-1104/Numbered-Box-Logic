@@ -16,6 +16,8 @@ export interface GameEventMap {
   'crate:deselected': { crateId: number };
   'selection:rejected': { position: GridPos; reason: string };
   'gate:shifted': { gateId: string; isOpen: boolean };
+  'hint:used': { crateId: number; dir: Direction | null; hintsRemaining: number };
+  'hint:rejected': { reason: string };
   'player:damaged': { reason: string; heartsRemaining: number };
   'level:completed': VictorySummary;
   'level:failed': { levelId: number; reason: string };

@@ -118,6 +118,18 @@ export interface InvalidSelectionFlash {
   maxLife: number;
 }
 
+export interface ActiveHint {
+  kind: 'NEXT_PUSH' | 'RECOVERY';
+  crateId: number;
+  dir: Direction | null;
+  standAt: GridPos | null;
+  pushTo: GridPos | null;
+  message: string;
+  boardKey: string;
+  life: number;
+  maxLife: number;
+}
+
 export interface MoveSnapshot {
   player: GridPos;
   facing: Direction;
@@ -139,6 +151,9 @@ export interface HudSnapshot {
   maxHearts: number;
   hasHazards: boolean;
   canUndo: boolean;
+  hintsRemaining: number;
+  maxHints: number;
+  hasActiveHint: boolean;
   selectedCrateId: number | null;
   statusMessage: string | null;
   tutorialStep: number;

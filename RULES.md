@@ -19,9 +19,10 @@ Every player input is validated before state changes are applied (`validatePlaye
 | **Move / Push** (`WASD`, Arrow Keys, D-Pad, Swipe, Auto-Path) | `PLAYING` (not paused) | Valid direction (`UP`, `DOWN`, `LEFT`, `RIGHT`) and destination passes `evaluateStep`. |
 | **Select / Deselect Box** (Click / Tap on board) | `PLAYING` (not paused) | Enforces `validateCrateSelection`; walls, pillars, closed gates, unreachable tiles, and unpushable boxes are rejected. |
 | **Deselect Box** (`Deselect` button, re-clicking box, or clicking walkable tile) | `PLAYING` with active selection | Clears `selectedCrateId`, plays click feedback, and emits `crate:deselected`. |
+| **Hint** (`H`, HUD Hint button) | `PLAYING` with `hintsRemaining > 0` (or refreshing current active hint) | Highlights at most the single immediate next push or deadlock recovery tip without revealing the full solution. |
 | **Undo** (`Z`, `Backspace`, HUD Undo) | `PLAYING` with `history.length > 0` | Restores exact prior player position, facing, crate coordinates, and move count. |
 | **Pause / Resume** (`Esc`, `P`, Pause/Resume buttons) | `PAUSE` during active play; `RESUME` while paused | Freezes simulation timers, hazards, gates, and movement until resumed. |
-| **Restart** (`R`, Restart button) | Any time during gameplay/end modals | Resets board, crates, hazards, gates, hearts, move counter, and timer cleanly. |
+| **Restart** (`R`, Restart button) | Any time during gameplay/end modals | Resets board, crates, hazards, gates, hearts, move counter, hints, and timer cleanly. |
 
 ---
 
@@ -105,10 +106,22 @@ Every directional step, path destination, and undo restoration goes through a tr
 
 ---
 
-## 10. Verifying Rules & Tests
-Run the automated rule, move-validation, and number-generator verification suites from the project root:
+## 10. Hint System & Difficulty Limits (`src/game/hints.ts`)
+- **Single-Move Guidance Only**: Pressing **Hint (`H`)** highlights only the **single immediate next push** (the target numbered box, where to stand beside it, and the push direction arrow), or points out a trapped box to **Undo (`Z`)** / **Restart (`R`)**. It never displays or auto-plays the remaining puzzle solution.
+- **Difficulty-Based Hint Limits**:
+  - **Beginner / Intermediate**: `3` hints per level attempt.
+  - **Advanced**: `2` hints per level attempt.
+  - **Hard / Expert**: `1` hint per level attempt.
+- **No Double-Charge**: Re-pressing Hint before pushing a box refreshes the current on-board cue without spending an additional hint. Restarting a level restores the difficulty's full hint allowance.
+
+---
+
+## 11. Verifying Rules & Tests
+Run the automated rule, move-validation, timer, hint, and number-generator verification suites from the project root:
 
 ```bash
+npx tsx src/game/hints.test.ts
+npx tsx src/game/timer.test.ts
 npx tsx src/game/moveValidator.test.ts
 npx tsx src/game/rules.test.ts
 npx tsx src/game/numberGenerator.test.ts

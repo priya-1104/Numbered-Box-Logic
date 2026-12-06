@@ -1,6 +1,7 @@
 import { getCratePalette } from './config';
 import { computeBoardMetrics, PushOption } from './grid';
 import {
+  ActiveHint,
   CrateState,
   Direction,
   DynamicGateState,
@@ -37,6 +38,7 @@ export interface RenderFrameState {
   selectedCrateId?: number | null;
   pushOptions?: PushOption[];
   invalidFlash?: InvalidSelectionFlash | null;
+  activeHint?: ActiveHint | null;
 }
 
 
@@ -759,6 +761,98 @@ export function renderGameFrame(
       ctx.lineTo(cx - xSize, cy + xSize);
       ctx.stroke();
       ctx.restore();
+    }
+
+    if (
+      state.activeHint &&
+      state.activeHint.life < state.activeHint.maxLife
+    ) {
+      const hint = state.activeHint;
+      const hintCrate = state.crates.find((c) => c.id === hint.crateId);
+      const pulse = 0.65 + 0.35 * Math.sin(time * 6.5);
+      const isRecovery = hint.kind === 'RECOVERY';
+      const strokeColor = isRecovery ? '#FB7185' : '#FBBF24';
+
+      if (hintCrate) {
+        const hx = originX + hintCrate.renderX * tileSize;
+        const hy = originY + hintCrate.renderY * tileSize;
+        const hPad = Math.max(2, tileSize * 0.04);
+
+        ctx.save();
+        ctx.strokeStyle = strokeColor;
+        ctx.globalAlpha = pulse;
+        ctx.lineWidth = Math.max(2.5, tileSize * 0.055);
+        ctx.setLineDash([tileSize * 0.14, tileSize * 0.08]);
+        roundRectPath(
+          ctx,
+          hx + hPad,
+          hy + hPad,
+          tileSize - hPad * 2,
+          tileSize - hPad * 2,
+          tileSize * 0.18
+        );
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Show standing spot if player isn't already standing there
+      if (
+        hint.kind === 'NEXT_PUSH' &&
+        hint.standAt &&
+        (state.player.x !== hint.standAt.x || state.player.y !== hint.standAt.y)
+      ) {
+        const sx = originX + (hint.standAt.x + 0.5) * tileSize;
+        const sy = originY + (hint.standAt.y + 0.5) * tileSize;
+        ctx.save();
+        ctx.globalAlpha = 0.85 * pulse;
+        ctx.strokeStyle = '#FBBF24';
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.18)';
+        ctx.lineWidth = Math.max(2, tileSize * 0.045);
+        ctx.beginPath();
+        ctx.arc(sx, sy, tileSize * 0.24, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Show single push direction indicator on next push destination cell
+      if (hint.kind === 'NEXT_PUSH' && hint.pushTo && hint.dir) {
+        const ax = originX + (hint.pushTo.x + 0.5) * tileSize;
+        const ay = originY + (hint.pushTo.y + 0.5) * tileSize;
+        const angleMap: Record<Direction, number> = {
+          RIGHT: 0,
+          DOWN: Math.PI / 2,
+          LEFT: Math.PI,
+          UP: -Math.PI / 2,
+        };
+        const r = Math.max(11, tileSize * 0.23);
+
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.globalAlpha = 0.9 * pulse;
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.88)';
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FEF3C7';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.rotate(angleMap[hint.dir]);
+        ctx.strokeStyle = '#451A03';
+        ctx.lineWidth = Math.max(2.4, tileSize * 0.052);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        const s = r * 0.46;
+        ctx.beginPath();
+        ctx.moveTo(-s, 0);
+        ctx.lineTo(s, 0);
+        ctx.moveTo(s * 0.15, -s * 0.72);
+        ctx.lineTo(s, 0);
+        ctx.lineTo(s * 0.15, s * 0.72);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
   }
 

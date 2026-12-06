@@ -27,6 +27,13 @@ export const GAME_CONFIG = {
     perSecondSaved: 12,
     perHeartRemaining: 150,
   },
+  hintLimitsByDifficulty: {
+    Beginner: 3,
+    Intermediate: 3,
+    Advanced: 2,
+    Hard: 1,
+    Expert: 1,
+  },
 } as const;
 
 export const CRATE_PALETTES: Record<number, CratePalette> = {

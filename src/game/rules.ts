@@ -227,6 +227,7 @@ export type PlayerActionKind =
   | 'MOVE'
   | 'SELECT_BOX'
   | 'DESELECT_BOX'
+  | 'HINT'
   | 'UNDO'
   | 'PAUSE'
   | 'RESUME'
@@ -237,6 +238,7 @@ export interface ActionGuardState {
   isPaused: boolean;
   canUndo: boolean;
   hasSelection: boolean;
+  hintsRemaining?: number;
 }
 
 export interface ActionValidationResult {
@@ -255,6 +257,7 @@ export function validatePlayerAction(
     case 'MOVE':
     case 'SELECT_BOX':
     case 'DESELECT_BOX':
+    case 'HINT':
       if (!state.isPlaying) {
         return { allowed: false, reason: 'Game is not currently active.' };
       }
@@ -263,6 +266,9 @@ export function validatePlayerAction(
       }
       if (action === 'DESELECT_BOX' && !state.hasSelection) {
         return { allowed: false, reason: 'No box is currently selected.' };
+      }
+      if (action === 'HINT' && (state.hintsRemaining ?? 0) <= 0) {
+        return { allowed: false, reason: 'No hints remaining for this level.' };
       }
       return { allowed: true };
 

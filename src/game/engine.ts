@@ -8,6 +8,10 @@ import {
   pixelToGridCell,
   validateCrateSelection,
 } from './grid';
+import {
+  computeNextMoveHint,
+  getHintLimitForDifficulty,
+} from './hints';
 import { getLevelById, hasNextLevel } from './levels';
 import {
   validateAndPlanMove,
@@ -28,6 +32,7 @@ import {
 } from './rules';
 import { GameTimer } from './timer';
 import {
+  ActiveHint,
   CrateState,
   Direction,
   DynamicGateState,
@@ -93,6 +98,9 @@ export class PuzzleEngine {
   private hoveredCell: GridPos | null = null;
   private selectedCrateId: number | null = null;
   private invalidFlash: InvalidSelectionFlash | null = null;
+  private activeHint: ActiveHint | null = null;
+  private hintsRemaining = 0;
+  private maxHints = 0;
 
   private rafId: number | null = null;
   private victoryTimeoutId: number | null = null;
@@ -242,6 +250,9 @@ export class PuzzleEngine {
     this.hoveredCell = null;
     this.selectedCrateId = null;
     this.invalidFlash = null;
+    this.activeHint = null;
+    this.maxHints = getHintLimitForDifficulty(this.level.difficulty);
+    this.hintsRemaining = ambient ? 0 : this.maxHints;
     this.statusMessage = null;
     this.statusTimer = 0;
     this.tutorialStep = 0;
@@ -271,7 +282,87 @@ export class PuzzleEngine {
       isPaused: this.isPaused,
       canUndo: this.history.length > 0,
       hasSelection: this.selectedCrateId !== null,
+      hintsRemaining: this.hintsRemaining,
     };
+  }
+
+  public requestHint(): void {
+    if (!this.isPlaying || this.isPaused) return;
+
+    // If an active hint is still on-screen and crates haven't changed, refresh without charging again
+    const crateStateSig = [...this.crates]
+      .sort((a, b) => a.id - b.id)
+      .map((c) => `${c.id}:${c.x},${c.y}`)
+      .join(';');
+    if (
+      this.activeHint &&
+      this.activeHint.boardKey.endsWith(`|${crateStateSig}`)
+    ) {
+      this.activeHint.life = 0;
+      this.setStatus(this.activeHint.message, 6.0);
+      soundFX.playClick();
+      this.emitHud(true);
+      return;
+    }
+
+    const check = validatePlayerAction('HINT', this.getActionGuardState());
+    if (!check.allowed) {
+      soundFX.playBlocked();
+      this.setStatus(
+        `No hints remaining (${this.level.difficulty} allows ${this.maxHints} per attempt).`,
+        3.2
+      );
+      this.eventBus.emit('hint:rejected', {
+        reason: check.reason ?? 'NO_HINTS_REMAINING',
+      });
+      this.emitHud(true);
+      return;
+    }
+
+    const hint = computeNextMoveHint(
+      this.level,
+      { x: this.player.x, y: this.player.y },
+      this.crates,
+      this.gates
+    );
+
+    if (hint.kind === 'ALREADY_SOLVED') {
+      this.setStatus(hint.message, 3.0);
+      this.emitHud(true);
+      return;
+    }
+
+    this.hintsRemaining = Math.max(0, this.hintsRemaining - 1);
+    this.activeHint = {
+      kind: hint.kind,
+      crateId: hint.crateId,
+      dir: hint.dir,
+      standAt: hint.standAt,
+      pushTo: hint.pushTo,
+      message: hint.message,
+      boardKey: hint.boardKey,
+      life: 0,
+      maxLife: 8.5,
+    };
+
+    const hintCrate = this.crates.find((c) => c.id === hint.crateId);
+    if (hintCrate) {
+      this.spawnFloatingText(
+        hintCrate.x + 0.5,
+        hintCrate.y + 0.12,
+        hint.kind === 'RECOVERY' ? 'Undo!' : 'Hint',
+        hint.kind === 'RECOVERY' ? '#FB7185' : '#FBBF24'
+      );
+    }
+
+    soundFX.playClick();
+    this.setStatus(hint.message, 6.5);
+    this.eventBus.emit('hint:used', {
+      crateId: hint.crateId,
+      dir: hint.dir,
+      hintsRemaining: this.hintsRemaining,
+    });
+    this.emitHud(true);
   }
 
   public setPaused(paused: boolean): void {
@@ -546,6 +637,7 @@ export class PuzzleEngine {
       this.selectedCrateId = null;
       this.eventBus.emit('crate:deselected', { crateId: prevId });
     }
+    this.activeHint = null;
     this.moves = snap.moves;
     this.updateTutorialProgress();
     soundFX.playClick();
@@ -624,6 +716,7 @@ export class PuzzleEngine {
       crate.x = crateTo.x;
       crate.y = crateTo.y;
       crate.squash = 0.8;
+      this.activeHint = null;
 
       this.lastSafePlayerPos = prevPos;
       this.player.x = nextPlayer.x;
@@ -832,9 +925,9 @@ export class PuzzleEngine {
     this.moveCooldown = 0.1;
   }
 
-  private setStatus(msg: string): void {
+  private setStatus(msg: string, duration = 2.6): void {
     this.statusMessage = msg;
-    this.statusTimer = 2.6;
+    this.statusTimer = duration;
   }
 
   private updateTutorialProgress(): void {
@@ -910,6 +1003,14 @@ export class PuzzleEngine {
       this.invalidFlash.life += dt;
       if (this.invalidFlash.life >= this.invalidFlash.maxLife) {
         this.invalidFlash = null;
+      }
+    }
+
+    if (this.activeHint && !this.isPaused) {
+      this.activeHint.life += dt;
+      if (this.activeHint.life >= this.activeHint.maxLife) {
+        this.activeHint = null;
+        this.emitHud(true);
       }
     }
 
@@ -1341,6 +1442,7 @@ export class PuzzleEngine {
       selectedCrateId: this.selectedCrateId,
       pushOptions,
       invalidFlash: this.invalidFlash,
+      activeHint: this.activeHint,
     });
   }
 
@@ -1359,6 +1461,9 @@ export class PuzzleEngine {
       maxHearts: this.level.maxHearts,
       hasHazards: this.hazards.length > 0 || this.gates.length > 0,
       canUndo: this.history.length > 0,
+      hintsRemaining: this.hintsRemaining,
+      maxHints: this.maxHints,
+      hasActiveHint: this.activeHint !== null,
       selectedCrateId: this.selectedCrateId,
       statusMessage: this.statusMessage,
       tutorialStep: this.tutorialStep,
@@ -1367,7 +1472,7 @@ export class PuzzleEngine {
 
   private emitHud(force: boolean): void {
     const snap = this.getHudSnapshot();
-    const hash = `${snap.levelId}|${snap.score}|${snap.moves}|${snap.elapsedSeconds}|${snap.timerStatus}|${snap.matchedCount}|${snap.hearts}|${snap.hasHazards}|${snap.canUndo}|${snap.selectedCrateId}|${snap.statusMessage}|${snap.tutorialStep}`;
+    const hash = `${snap.levelId}|${snap.score}|${snap.moves}|${snap.elapsedSeconds}|${snap.timerStatus}|${snap.matchedCount}|${snap.hearts}|${snap.hasHazards}|${snap.canUndo}|${snap.hintsRemaining}|${snap.hasActiveHint}|${snap.selectedCrateId}|${snap.statusMessage}|${snap.tutorialStep}`;
     if (force || hash !== this.lastHudHash) {
       this.lastHudHash = hash;
       this.callbacks.onHudChange(snap);

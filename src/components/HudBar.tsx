@@ -3,6 +3,7 @@ import {
   Clock,
   Grid2X2,
   Heart,
+  Lightbulb,
   Pause,
   RotateCcw,
   Undo2,
@@ -17,6 +18,7 @@ interface HudBarProps {
   hud: HudSnapshot;
   highScore: number;
   soundEnabled: boolean;
+  onHint: () => void;
   onUndo: () => void;
   onRestart: () => void;
   onPause: () => void;
@@ -33,6 +35,7 @@ export const HudBar: React.FC<HudBarProps> = ({
   hud,
   highScore,
   soundEnabled,
+  onHint,
   onUndo,
   onRestart,
   onPause,
@@ -181,6 +184,25 @@ export const HudBar: React.FC<HudBarProps> = ({
         >
           <Grid2X2 className="w-4 h-4" />
           <span className="hidden lg:inline">Levels</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onHint}
+          disabled={hud.hintsRemaining <= 0 && !hud.hasActiveHint}
+          title={`Show Next Move Hint (H) — ${hud.hintsRemaining} of ${hud.maxHints} left`}
+          aria-label={`Hint, ${hud.hintsRemaining} of ${hud.maxHints} remaining`}
+          className={`h-9 sm:h-10 px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-lg text-xs sm:text-sm font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400 disabled:opacity-40 disabled:pointer-events-none ${
+            hud.hasActiveHint
+              ? 'bg-amber-500/20 text-amber-300 border-amber-400/60 hover:bg-amber-500/30'
+              : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+          }`}
+        >
+          <Lightbulb className="w-4 h-4 text-amber-400" />
+          <span className="hidden md:inline">Hint</span>
+          <span className="font-mono font-bold tabular-nums text-amber-300">
+            {hud.hintsRemaining}
+          </span>
         </button>
 
         <button
