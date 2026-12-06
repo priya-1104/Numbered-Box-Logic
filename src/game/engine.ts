@@ -9,13 +9,18 @@ import {
   validateCrateSelection,
 } from './grid';
 import { getLevelById, hasNextLevel } from './levels';
+import {
+  validateAndPlanMove,
+  validateBoardStateConsistency,
+  validatePathDestination,
+  validateUndoSnapshot,
+} from './moveValidator';
 import { renderGameFrame } from './renderer';
 import {
   computeLiveScore,
   computeStarRating,
   computeVictoryScore,
   countMatchedCrates,
-  evaluateStep,
   isCellBlocked,
   isLevelCompleted,
   validateLevelRules,
@@ -236,6 +241,17 @@ export class PuzzleEngine {
     this.tutorialStep = 0;
 
     this.updateGates(0, false);
+    const initCheck = validateBoardStateConsistency(
+      this.level,
+      this.player,
+      this.crates,
+      this.gates
+    );
+    if (!initCheck.consistent) {
+      throw new Error(
+        `Inconsistent initial board state for Level ${this.level.id}: ${initCheck.errors.join(' ')}`
+      );
+    }
     this.eventBus.emit('level:started', { levelId: this.level.id, ambient });
     this.emitHud(true);
   }
@@ -425,50 +441,27 @@ export class PuzzleEngine {
       this.eventBus.emit('crate:deselected', { crateId: prevId });
     }
 
-    // 3. Guard against walls, pillars, and closed gates
-    if (this.isBlockedForMovement(cell.x, cell.y)) {
-      const ch = this.level.grid[cell.y]?.[cell.x];
-      if (ch === 'G') {
-        this.triggerInvalidSelection(
-          cell.x,
-          cell.y,
-          'Gate Closed!',
-          'Wait for the pneumatic gate to open!',
-          'GATE_CLOSED'
-        );
-      } else {
-        this.triggerInvalidSelection(
-          cell.x,
-          cell.y,
-          'Blocked!',
-          'Walls and pillars cannot be selected!',
-          'WALL_OR_OBSTACLE'
-        );
-      }
-      return;
-    }
-
-    // 4. Clicked a walkable floor/pad/open-gate tile: walk there if reachable
-    const path = findPlayerPath(
+    // 3 & 4. Validate walkable floor/pad/open-gate tile & shortest path
+    const pathResult = validatePathDestination(
       this.level,
       { x: this.player.x, y: this.player.y },
       cell,
       this.crates,
       this.gates
     );
-    if (path !== null) {
-      if (path.length > 0) {
+    if (pathResult.valid) {
+      if (pathResult.path.length > 0) {
         this.queuedDir = null;
-        this.autoPath = path;
+        this.autoPath = pathResult.path;
       }
       this.emitHud(true);
     } else {
       this.triggerInvalidSelection(
         cell.x,
         cell.y,
-        'No Path!',
-        'Cannot reach that tile right now!',
-        'UNREACHABLE_TILE'
+        pathResult.floatLabel,
+        pathResult.statusMessage,
+        pathResult.reason
       );
     }
   }
@@ -492,9 +485,23 @@ export class PuzzleEngine {
     if (!check.allowed) return;
     this.autoPath = [];
     this.queuedDir = null;
-    const snap = this.history.pop();
+
+    const snap = this.history[this.history.length - 1];
     if (!snap) return;
 
+    const undoCheck = validateUndoSnapshot(this.level, snap, this.gates);
+    if (!undoCheck.valid) {
+      this.triggerInvalidSelection(
+        undoCheck.blockedAt.x,
+        undoCheck.blockedAt.y,
+        'Gate Closed!',
+        undoCheck.statusMessage,
+        'UNDO_BLOCKED_BY_GATE'
+      );
+      return;
+    }
+
+    this.history.pop();
     this.player.x = snap.player.x;
     this.player.y = snap.player.y;
     this.player.facing = snap.facing;
@@ -509,6 +516,8 @@ export class PuzzleEngine {
       }
     }
 
+    this.updateGates(this.levelElapsed, false);
+
     if (this.selectedCrateId !== null) {
       const prevId = this.selectedCrateId;
       this.selectedCrateId = null;
@@ -522,52 +531,61 @@ export class PuzzleEngine {
 
   private executeStep(dir: Direction): void {
     this.player.facing = dir;
-    const evaluation = evaluateStep(
-      this.level,
-      { x: this.player.x, y: this.player.y },
-      this.crates,
-      this.gates,
-      dir
-    );
+    const plan = validateAndPlanMove({
+      level: this.level,
+      playerPos: { x: this.player.x, y: this.player.y },
+      crates: this.crates,
+      gates: this.gates,
+      dir,
+      isPlaying: this.isPlaying,
+      isPaused: this.isPaused,
+    });
 
-    if (evaluation.kind === 'BLOCKED') {
+    if (!plan.valid) {
       this.autoPath = [];
+      this.queuedDir = null;
       this.triggerBump();
-      if (evaluation.blockedBy !== 'OUT_OF_BOUNDS') {
+      if (plan.shouldFlash) {
         this.invalidFlash = {
-          x: evaluation.blockedAt.x,
-          y: evaluation.blockedAt.y,
+          x: plan.blockedAt.x,
+          y: plan.blockedAt.y,
           life: 0,
-          maxLife: 0.35,
+          maxLife: 0.38,
         };
       }
-      if (evaluation.reason === 'CRATE_BLOCKED') {
-        if (evaluation.blockedBy === 'CRATE') {
-          this.setStatus('Crates cannot push through other crates!');
-        } else if (evaluation.blockedBy === 'GATE_CLOSED') {
-          this.setStatus('Gate is closed — wait before pushing!');
-        } else {
-          this.setStatus('Crate path blocked!');
-        }
-      } else if (evaluation.reason === 'GATE_CLOSED') {
-        this.setStatus('Gate is closed — wait for it to open!');
-      } else if (evaluation.reason === 'OBSTACLE') {
-        this.setStatus('Pillar blocks the way!');
-      } else if (evaluation.reason === 'WALL') {
-        this.setStatus('Wall blocks the way!');
+      const hasRecentFloat = this.floatingTexts.some(
+        (ft) =>
+          ft.life < 0.3 &&
+          Math.abs(ft.x - (plan.blockedAt.x + 0.5)) < 0.2 &&
+          Math.abs(ft.y - (plan.blockedAt.y + 0.15)) < 0.5
+      );
+      if (!hasRecentFloat) {
+        this.spawnFloatingText(
+          plan.blockedAt.x + 0.5,
+          plan.blockedAt.y + 0.15,
+          plan.floatLabel,
+          '#FCA5A5'
+        );
       }
+      this.setStatus(plan.statusMessage);
       this.eventBus.emit('action:blocked', {
         direction: dir,
-        position: evaluation.blockedAt,
-        reason: evaluation.reason,
+        position: plan.blockedAt,
+        reason: plan.reason,
       });
       this.emitHud(true);
       return;
     }
 
-    if (evaluation.kind === 'PUSH') {
-      const crate = this.crates.find((c) => c.id === evaluation.crateId);
-      if (!crate) return;
+    const prevPos = { x: this.player.x, y: this.player.y };
+    this.pushHistory();
+
+    if (plan.kind === 'PUSH') {
+      const crate = this.crates.find((c) => c.id === plan.crateId);
+      if (!crate) {
+        this.rollbackLastSnapshot();
+        return;
+      }
 
       const {
         nextPlayer,
@@ -576,33 +594,63 @@ export class PuzzleEngine {
         targetId,
         isMatch,
         isCornerDeadlock,
-      } = evaluation;
+        feedback,
+      } = plan;
 
-      this.pushHistory();
-
-      // Gently deflect patrol hazard if a crate is pushed onto its tile
-      for (const h of this.hazards) {
-        if (h.x === crateTo.x && h.y === crateTo.y) {
-          h.dir = (h.dir * -1) as 1 | -1;
-          const backX = h.x + (h.axis === 'x' ? h.dir : 0);
-          const backY = h.y + (h.axis === 'y' ? h.dir : 0);
-          if (!this.isBlockedForMovement(backX, backY)) {
-            h.x = backX;
-            h.y = backY;
-          }
-        }
-      }
-
+      // Apply atomic state transition
       crate.x = crateTo.x;
       crate.y = crateTo.y;
       crate.squash = 0.8;
 
-      this.lastSafePlayerPos = { x: this.player.x, y: this.player.y };
+      this.lastSafePlayerPos = prevPos;
       this.player.x = nextPlayer.x;
       this.player.y = nextPlayer.y;
       this.player.squash = 0.7;
       this.moves += 1;
       this.moveCooldown = GAME_CONFIG.pushCooldownSeconds;
+
+      // Update gate-hold state before post-commit invariant verification
+      this.updateGates(this.levelElapsed, false);
+
+      const postCheck = validateBoardStateConsistency(
+        this.level,
+        this.player,
+        this.crates,
+        this.gates
+      );
+      if (!postCheck.consistent) {
+        this.rollbackLastSnapshot();
+        this.triggerInvalidSelection(
+          crateTo.x,
+          crateTo.y,
+          'Blocked!',
+          'Move rejected to maintain consistent board state.',
+          'STATE_INCONSISTENT'
+        );
+        return;
+      }
+
+      // Gently deflect patrol hazard if a crate is pushed onto its tile (staying inside patrol track and clear of crates)
+      for (const h of this.hazards) {
+        if (h.x === crateTo.x && h.y === crateTo.y) {
+          h.dir = (h.dir * -1) as 1 | -1;
+          const backX = h.x + (h.axis === 'x' ? h.dir : 0);
+          const backY = h.y + (h.axis === 'y' ? h.dir : 0);
+          const inTrack =
+            backX >= Math.min(h.start.x, h.end.x) &&
+            backX <= Math.max(h.start.x, h.end.x) &&
+            backY >= Math.min(h.start.y, h.end.y) &&
+            backY <= Math.max(h.start.y, h.end.y);
+          if (
+            inTrack &&
+            !this.isBlockedForMovement(backX, backY) &&
+            !this.crates.some((c) => c.x === backX && c.y === backY)
+          ) {
+            h.x = backX;
+            h.y = backY;
+          }
+        }
+      }
 
       this.spawnDust(crateTo.x + 0.5, crateTo.y + 0.5, 6, '#94A3B8');
       this.eventBus.emit('crate:pushed', {
@@ -616,13 +664,6 @@ export class PuzzleEngine {
         if (isMatch) {
           soundFX.playMatch();
           this.spawnMatchBurst(crateTo.x + 0.5, crateTo.y + 0.5);
-          this.spawnFloatingText(
-            crateTo.x + 0.5,
-            crateTo.y + 0.15,
-            `Pad ${crate.id} Locked!`,
-            '#34D399'
-          );
-          this.setStatus(`Crate ${crate.id} matched!`);
           this.eventBus.emit('crate:matched', {
             crateId: crate.id,
             targetId,
@@ -631,13 +672,6 @@ export class PuzzleEngine {
         } else {
           soundFX.playMismatch();
           this.spawnDust(crateTo.x + 0.5, crateTo.y + 0.5, 8, '#F87171');
-          this.spawnFloatingText(
-            crateTo.x + 0.5,
-            crateTo.y + 0.15,
-            `Wrong Pad (${crate.id} ≠ ${targetId})`,
-            '#FCA5A5'
-          );
-          this.setStatus(`Crate ${crate.id} needs Pad ${crate.id}!`);
           this.eventBus.emit('crate:mismatched', {
             crateId: crate.id,
             targetId,
@@ -647,17 +681,20 @@ export class PuzzleEngine {
       } else if (isCornerDeadlock) {
         soundFX.playMismatch();
         this.spawnDust(crateTo.x + 0.5, crateTo.y + 0.5, 8, '#F87171');
+      } else {
+        soundFX.playPush();
+      }
+
+      if (feedback.floatLabel) {
         this.spawnFloatingText(
           crateTo.x + 0.5,
           crateTo.y + 0.15,
-          'Corner Trap! (Z)',
-          '#FCA5A5'
+          feedback.floatLabel,
+          feedback.floatColor
         );
-        this.setStatus(
-          `Box ${crate.id} trapped in a corner! Press Z to Undo or R to Restart.`
-        );
-      } else {
-        soundFX.playPush();
+      }
+      if (feedback.statusMessage) {
+        this.setStatus(feedback.statusMessage);
       }
 
       if (isCornerDeadlock) {
@@ -692,19 +729,36 @@ export class PuzzleEngine {
     }
 
     // Normal player step
-    const prevPos = { x: this.player.x, y: this.player.y };
-    this.pushHistory();
     this.lastSafePlayerPos = prevPos;
-    this.player.x = evaluation.nextPlayer.x;
-    this.player.y = evaluation.nextPlayer.y;
+    this.player.x = plan.nextPlayer.x;
+    this.player.y = plan.nextPlayer.y;
     this.player.squash = 0.35;
     this.moves += 1;
     this.moveCooldown = GAME_CONFIG.stepCooldownSeconds;
+
+    const postCheck = validateBoardStateConsistency(
+      this.level,
+      this.player,
+      this.crates,
+      this.gates
+    );
+    if (!postCheck.consistent) {
+      this.rollbackLastSnapshot();
+      this.triggerInvalidSelection(
+        plan.nextPlayer.x,
+        plan.nextPlayer.y,
+        'Blocked!',
+        'Move rejected to maintain consistent board state.',
+        'STATE_INCONSISTENT'
+      );
+      return;
+    }
+
     soundFX.playStep();
 
     this.eventBus.emit('player:moved', {
       from: prevPos,
-      to: evaluation.nextPlayer,
+      to: plan.nextPlayer,
       facing: dir,
       moves: this.moves,
     });
@@ -712,6 +766,23 @@ export class PuzzleEngine {
     this.checkHazardCollision();
     this.updateTutorialProgress();
     this.emitHud(true);
+  }
+
+  private rollbackLastSnapshot(): void {
+    const snap = this.history.pop();
+    if (!snap) return;
+    this.player.x = snap.player.x;
+    this.player.y = snap.player.y;
+    this.player.facing = snap.facing;
+    for (const saved of snap.crates) {
+      const crate = this.crates.find((c) => c.id === saved.id);
+      if (crate) {
+        crate.x = saved.x;
+        crate.y = saved.y;
+      }
+    }
+    this.moves = snap.moves;
+    this.updateGates(this.levelElapsed, false);
   }
 
   private pushHistory(): void {
@@ -999,24 +1070,29 @@ export class PuzzleEngine {
     );
     if (!hit) return;
 
-    // Knock player back to safe tile if available
-    if (
-      (this.lastSafePlayerPos.x !== this.player.x ||
-        this.lastSafePlayerPos.y !== this.player.y) &&
-      !this.isBlockedForMovement(
-        this.lastSafePlayerPos.x,
-        this.lastSafePlayerPos.y
-      ) &&
-      !this.crates.some(
-        (c) =>
-          c.x === this.lastSafePlayerPos.x && c.y === this.lastSafePlayerPos.y
-      )
-    ) {
-      this.player.x = this.lastSafePlayerPos.x;
-      this.player.y = this.lastSafePlayerPos.y;
-    } else {
-      this.player.x = this.level.playerStart.x;
-      this.player.y = this.level.playerStart.y;
+    // Knock player back to first consistent safe tile
+    const candidates = [
+      this.lastSafePlayerPos,
+      { x: this.player.x - 1, y: this.player.y },
+      { x: this.player.x + 1, y: this.player.y },
+      { x: this.player.x, y: this.player.y - 1 },
+      { x: this.player.x, y: this.player.y + 1 },
+      this.level.playerStart,
+    ];
+    for (const pos of candidates) {
+      if (
+        (pos.x !== this.player.x || pos.y !== this.player.y) &&
+        validateBoardStateConsistency(
+          this.level,
+          pos,
+          this.crates,
+          this.gates
+        ).consistent
+      ) {
+        this.player.x = pos.x;
+        this.player.y = pos.y;
+        break;
+      }
     }
 
     this.applyHazardDamage('Caught by Guard Drone!');

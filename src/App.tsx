@@ -496,7 +496,15 @@ export default function App() {
                 </button>
               </div>
             )}
-            <p className="text-xs sm:text-sm text-slate-300 truncate">
+            <p
+              role={hud.statusMessage ? 'status' : undefined}
+              aria-live={hud.statusMessage ? 'polite' : undefined}
+              className={`text-xs sm:text-sm truncate ${
+                hud.statusMessage
+                  ? 'text-amber-200 font-medium'
+                  : 'text-slate-300'
+              }`}
+            >
               {currentHint}
             </p>
           </div>

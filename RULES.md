@@ -96,10 +96,20 @@ Every handcrafted level (`LEVELS` 1–3) and `"New Numbers"` remixed variant mus
 
 ---
 
-## 9. Verifying Rules & Tests
-Run the automated rule and number-generator verification suites from the project root:
+## 9. Move Validation & State Consistency (`src/game/moveValidator.ts`)
+Every directional step, path destination, and undo restoration goes through a transactional validator before modifying live state:
+1. **Pre-Move Check**: Verifies gameplay is active and unpaused, and confirms `validateBoardStateConsistency` holds (player and boxes in bounds, on open tiles, with unique box IDs and zero overlaps).
+2. **Rule Evaluation**: Delegates movement/push checks to `evaluateStep` and produces clear user-facing rejection feedback (`Wall!`, `Pillar!`, `Gate Closed!`, `2 Boxes!`, `Boundary!`).
+3. **Post-Move Simulation & Rollback**: Simulates the resulting player, box, and gate-hold state before committing. The engine also verifies post-commit consistency and rolls back from the undo snapshot if any invariant fails.
+4. **Undo & Knockback Safety**: `validateUndoSnapshot` prevents restoring a player onto a currently closed pneumatic gate, and hazard knockback checks `validateBoardStateConsistency` before relocating the player.
+
+---
+
+## 10. Verifying Rules & Tests
+Run the automated rule, move-validation, and number-generator verification suites from the project root:
 
 ```bash
+npx tsx src/game/moveValidator.test.ts
 npx tsx src/game/rules.test.ts
 npx tsx src/game/numberGenerator.test.ts
 ```
