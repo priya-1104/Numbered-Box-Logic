@@ -1,4 +1,5 @@
 import { GAME_CONFIG } from './config';
+import { validatePuzzleNumbers } from './numberGenerator';
 import {
   CrateState,
   Direction,
@@ -14,25 +15,104 @@ export const DIR_DELTA: Record<Direction, { dx: number; dy: number }> = {
   RIGHT: { dx: 1, dy: 0 },
 };
 
-export function isCellBlocked(
+export type TileBlockCause =
+  | 'OUT_OF_BOUNDS'
+  | 'WALL'
+  | 'OBSTACLE'
+  | 'GATE_CLOSED';
+
+export type BlockCause = TileBlockCause | 'CRATE';
+
+/**
+ * Checks whether a tile is permanently impassable (out of bounds, wall `#`, or pillar `O`),
+ * ignoring dynamic timed gates and movable crates.
+ */
+export function isStaticWallOrObstacle(
   level: LevelConfig,
-  gates: ReadonlyArray<Pick<DynamicGateState, 'x' | 'y' | 'isOpen'>>,
   gx: number,
   gy: number
 ): boolean {
   if (gx < 0 || gy < 0 || gx >= level.cols || gy >= level.rows) {
     return true;
   }
-  const ch = level.grid[gy][gx];
-  if (ch === '#' || ch === 'O') return true;
-  const gate = gates.find((g) => g.x === gx && g.y === gy);
-  if (gate && !gate.isOpen) return true;
-  return false;
+  const ch = level.grid[gy]?.[gx];
+  return ch === '#' || ch === 'O';
 }
 
+/**
+ * Returns the exact blocking cause for a tile, or `null` when walkable
+ * (given current gate states).
+ */
+export function getTileBlockCause(
+  level: LevelConfig,
+  gates: ReadonlyArray<Pick<DynamicGateState, 'x' | 'y' | 'isOpen'>>,
+  gx: number,
+  gy: number
+): TileBlockCause | null {
+  if (gx < 0 || gy < 0 || gx >= level.cols || gy >= level.rows) {
+    return 'OUT_OF_BOUNDS';
+  }
+  const ch = level.grid[gy]?.[gx];
+  if (ch === '#') return 'WALL';
+  if (ch === 'O') return 'OBSTACLE';
+  const gate = gates.find((g) => g.x === gx && g.y === gy);
+  if (gate && !gate.isOpen) return 'GATE_CLOSED';
+  return null;
+}
+
+export function isCellBlocked(
+  level: LevelConfig,
+  gates: ReadonlyArray<Pick<DynamicGateState, 'x' | 'y' | 'isOpen'>>,
+  gx: number,
+  gy: number
+): boolean {
+  return getTileBlockCause(level, gates, gx, gy) !== null;
+}
+
+/**
+ * Detects whether pushing a numbered crate onto `(pos.x, pos.y)` permanently traps it
+ * in a static wall/pillar corner away from its matching target pad.
+ */
+export function isCrateCornerDeadlocked(
+  level: LevelConfig,
+  crateId: number,
+  pos: GridPos
+): boolean {
+  const isOnOwnTarget = level.targets.some(
+    (t) => t.id === crateId && t.x === pos.x && t.y === pos.y
+  );
+  if (isOnOwnTarget) return false;
+
+  const up = isStaticWallOrObstacle(level, pos.x, pos.y - 1);
+  const down = isStaticWallOrObstacle(level, pos.x, pos.y + 1);
+  const left = isStaticWallOrObstacle(level, pos.x - 1, pos.y);
+  const right = isStaticWallOrObstacle(level, pos.x + 1, pos.y);
+
+  return (up || down) && (left || right);
+}
+
+export type BlockedStepReason =
+  | 'OUT_OF_BOUNDS'
+  | 'WALL'
+  | 'OBSTACLE'
+  | 'GATE_CLOSED'
+  | 'CRATE_BLOCKED';
+
+export type MoveClassification = 'CORRECT' | 'INCORRECT' | 'NEUTRAL';
+
 export type StepEvaluation =
-  | { kind: 'BLOCKED'; reason: 'WALL_OR_GATE' | 'CRATE_BLOCKED' }
-  | { kind: 'MOVE'; nextPlayer: GridPos }
+  | {
+      kind: 'BLOCKED';
+      reason: BlockedStepReason;
+      blockedBy: BlockCause;
+      blockedAt: GridPos;
+      classification: 'INCORRECT';
+    }
+  | {
+      kind: 'MOVE';
+      nextPlayer: GridPos;
+      classification: 'NEUTRAL';
+    }
   | {
       kind: 'PUSH';
       nextPlayer: GridPos;
@@ -41,8 +121,17 @@ export type StepEvaluation =
       crateTo: GridPos;
       targetId: number | null;
       isMatch: boolean;
+      isCornerDeadlock: boolean;
+      classification: MoveClassification;
     };
 
+/**
+ * Evaluates a single directional player step against all Numbered Box Logic rules:
+ * - Movement allowed into empty floor/pad/open-gate cells.
+ * - Crates may be pushed 1 tile forward if the destination cell is clear; never pulled.
+ * - Crates cannot pass through walls, obstacles, closed gates, or other crates.
+ * - Detects correct target matches, wrong target mismatches, and corner deadlocks.
+ */
 export function evaluateStep(
   level: LevelConfig,
   playerPos: GridPos,
@@ -50,29 +139,77 @@ export function evaluateStep(
   gates: ReadonlyArray<Pick<DynamicGateState, 'x' | 'y' | 'isOpen'>>,
   dir: Direction
 ): StepEvaluation {
-  const { dx, dy } = DIR_DELTA[dir];
-  const nx = playerPos.x + dx;
-  const ny = playerPos.y + dy;
+  const delta = DIR_DELTA[dir];
+  if (!delta) {
+    return {
+      kind: 'BLOCKED',
+      reason: 'OUT_OF_BOUNDS',
+      blockedBy: 'OUT_OF_BOUNDS',
+      blockedAt: { ...playerPos },
+      classification: 'INCORRECT',
+    };
+  }
 
-  if (isCellBlocked(level, gates, nx, ny)) {
-    return { kind: 'BLOCKED', reason: 'WALL_OR_GATE' };
+  const nx = playerPos.x + delta.dx;
+  const ny = playerPos.y + delta.dy;
+
+  const playerBlock = getTileBlockCause(level, gates, nx, ny);
+  if (playerBlock !== null) {
+    return {
+      kind: 'BLOCKED',
+      reason: playerBlock,
+      blockedBy: playerBlock,
+      blockedAt: { x: nx, y: ny },
+      classification: 'INCORRECT',
+    };
   }
 
   const crate = crates.find((c) => c.x === nx && c.y === ny);
   if (!crate) {
-    return { kind: 'MOVE', nextPlayer: { x: nx, y: ny } };
+    return {
+      kind: 'MOVE',
+      nextPlayer: { x: nx, y: ny },
+      classification: 'NEUTRAL',
+    };
   }
 
-  const cx = nx + dx;
-  const cy = ny + dy;
-  if (
-    isCellBlocked(level, gates, cx, cy) ||
-    crates.some((c) => c.x === cx && c.y === cy)
-  ) {
-    return { kind: 'BLOCKED', reason: 'CRATE_BLOCKED' };
+  const cx = nx + delta.dx;
+  const cy = ny + delta.dy;
+  const crateTileBlock = getTileBlockCause(level, gates, cx, cy);
+  if (crateTileBlock !== null) {
+    return {
+      kind: 'BLOCKED',
+      reason: 'CRATE_BLOCKED',
+      blockedBy: crateTileBlock,
+      blockedAt: { x: cx, y: cy },
+      classification: 'INCORRECT',
+    };
+  }
+
+  if (crates.some((c) => c.x === cx && c.y === cy)) {
+    return {
+      kind: 'BLOCKED',
+      reason: 'CRATE_BLOCKED',
+      blockedBy: 'CRATE',
+      blockedAt: { x: cx, y: cy },
+      classification: 'INCORRECT',
+    };
   }
 
   const target = level.targets.find((t) => t.x === cx && t.y === cy);
+  const isMatch = target ? target.id === crate.id : false;
+  const isCornerDeadlock = isCrateCornerDeadlocked(level, crate.id, {
+    x: cx,
+    y: cy,
+  });
+
+  let classification: MoveClassification = 'NEUTRAL';
+  if (isMatch) {
+    classification = 'CORRECT';
+  } else if ((target !== undefined && !isMatch) || isCornerDeadlock) {
+    classification = 'INCORRECT';
+  }
+
   return {
     kind: 'PUSH',
     nextPlayer: { x: nx, y: ny },
@@ -80,8 +217,177 @@ export function evaluateStep(
     crateFrom: { x: crate.x, y: crate.y },
     crateTo: { x: cx, y: cy },
     targetId: target ? target.id : null,
-    isMatch: target ? target.id === crate.id : false,
+    isMatch,
+    isCornerDeadlock,
+    classification,
   };
+}
+
+export type PlayerActionKind =
+  | 'MOVE'
+  | 'SELECT_BOX'
+  | 'DESELECT_BOX'
+  | 'UNDO'
+  | 'PAUSE'
+  | 'RESUME'
+  | 'RESTART';
+
+export interface ActionGuardState {
+  isPlaying: boolean;
+  isPaused: boolean;
+  canUndo: boolean;
+  hasSelection: boolean;
+}
+
+export interface ActionValidationResult {
+  allowed: boolean;
+  reason?: string;
+}
+
+/**
+ * Validates whether a high-level player action is permitted in the current game state.
+ */
+export function validatePlayerAction(
+  action: PlayerActionKind,
+  state: ActionGuardState
+): ActionValidationResult {
+  switch (action) {
+    case 'MOVE':
+    case 'SELECT_BOX':
+    case 'DESELECT_BOX':
+      if (!state.isPlaying) {
+        return { allowed: false, reason: 'Game is not currently active.' };
+      }
+      if (state.isPaused) {
+        return { allowed: false, reason: 'Game is paused.' };
+      }
+      if (action === 'DESELECT_BOX' && !state.hasSelection) {
+        return { allowed: false, reason: 'No box is currently selected.' };
+      }
+      return { allowed: true };
+
+    case 'UNDO':
+      if (!state.isPlaying || state.isPaused) {
+        return { allowed: false, reason: 'Cannot undo while inactive or paused.' };
+      }
+      if (!state.canUndo) {
+        return { allowed: false, reason: 'No moves to undo.' };
+      }
+      return { allowed: true };
+
+    case 'PAUSE':
+      if (!state.isPlaying || state.isPaused) {
+        return { allowed: false, reason: 'Can only pause during active play.' };
+      }
+      return { allowed: true };
+
+    case 'RESUME':
+      if (!state.isPlaying || !state.isPaused) {
+        return { allowed: false, reason: 'Game is not paused.' };
+      }
+      return { allowed: true };
+
+    case 'RESTART':
+      return { allowed: true };
+  }
+}
+
+export interface LevelConsistencyReport {
+  valid: boolean;
+  errors: string[];
+}
+
+/**
+ * Validates that a LevelConfig obeys all shared Numbered Box Logic rules consistently
+ * across every level (grid dimensions, entity bounds, no illegal overlaps, valid numbers).
+ */
+export function validateLevelRules(level: LevelConfig): LevelConsistencyReport {
+  const errors: string[] = [];
+
+  if (level.rows <= 0 || level.cols <= 0) {
+    errors.push('Grid dimensions must be positive.');
+  }
+  if (level.grid.length !== level.rows) {
+    errors.push(`Expected ${level.rows} rows in grid, found ${level.grid.length}.`);
+  }
+  for (let y = 0; y < level.grid.length; y++) {
+    if (level.grid[y].length !== level.cols) {
+      errors.push(`Row ${y} length ${level.grid[y].length} !== ${level.cols}.`);
+    }
+  }
+
+  const numValidation = validatePuzzleNumbers(level.crates, level.targets);
+  if (!numValidation.valid) {
+    errors.push(...numValidation.errors);
+  }
+
+  if (isStaticWallOrObstacle(level, level.playerStart.x, level.playerStart.y)) {
+    errors.push('Player start must be on a walkable tile.');
+  }
+
+  const cratePosSet = new Set<string>();
+  for (const c of level.crates) {
+    if (isStaticWallOrObstacle(level, c.x, c.y)) {
+      errors.push(`Crate ${c.id} starts on a wall or obstacle.`);
+    }
+    if (c.x === level.playerStart.x && c.y === level.playerStart.y) {
+      errors.push(`Crate ${c.id} overlaps playerStart.`);
+    }
+    const key = `${c.x},${c.y}`;
+    if (cratePosSet.has(key)) {
+      errors.push(`Multiple crates overlap at (${key}).`);
+    }
+    cratePosSet.add(key);
+  }
+
+  const targetPosSet = new Set<string>();
+  for (const t of level.targets) {
+    if (isStaticWallOrObstacle(level, t.x, t.y)) {
+      errors.push(`Target ${t.id} sits on a wall or obstacle.`);
+    }
+    const key = `${t.x},${t.y}`;
+    if (targetPosSet.has(key)) {
+      errors.push(`Multiple targets overlap at (${key}).`);
+    }
+    targetPosSet.add(key);
+  }
+
+  for (const g of level.gates) {
+    if (isStaticWallOrObstacle(level, g.x, g.y)) {
+      errors.push(`Gate ${g.id} sits on a wall or obstacle.`);
+    }
+    if (g.openDuration <= 0 || g.openDuration >= g.cycleDuration) {
+      errors.push(`Gate ${g.id} has invalid cycle timings.`);
+    }
+  }
+
+  for (const h of level.hazards) {
+    if (
+      isStaticWallOrObstacle(level, h.start.x, h.start.y) ||
+      isStaticWallOrObstacle(level, h.end.x, h.end.y)
+    ) {
+      errors.push(`Hazard ${h.id} endpoints must be walkable.`);
+    }
+    if (h.stepInterval <= 0) {
+      errors.push(`Hazard ${h.id} must have a positive stepInterval.`);
+    }
+  }
+
+  if (level.maxHearts < 1) errors.push('maxHearts must be at least 1.');
+  if (level.parMoves < 1) errors.push('parMoves must be at least 1.');
+  if (level.parTimeSeconds < 1) errors.push('parTimeSeconds must be at least 1.');
+
+  return { valid: errors.length === 0, errors };
+}
+
+export function isLevelCompleted(
+  level: LevelConfig,
+  crates: ReadonlyArray<Pick<CrateState, 'id' | 'x' | 'y'>>
+): boolean {
+  return (
+    level.targets.length > 0 &&
+    countMatchedCrates(level, crates) === level.targets.length
+  );
 }
 
 export function countMatchedCrates(

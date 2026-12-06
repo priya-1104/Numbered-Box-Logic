@@ -9,7 +9,6 @@ import {
   validateCrateSelection,
 } from './grid';
 import { getLevelById, hasNextLevel } from './levels';
-import { validatePuzzleNumbers } from './numberGenerator';
 import { renderGameFrame } from './renderer';
 import {
   computeLiveScore,
@@ -18,6 +17,9 @@ import {
   countMatchedCrates,
   evaluateStep,
   isCellBlocked,
+  isLevelCompleted,
+  validateLevelRules,
+  validatePlayerAction,
 } from './rules';
 import {
   CrateState,
@@ -161,10 +163,10 @@ export class PuzzleEngine {
     }
     const candidate =
       typeof levelOrId === 'number' ? getLevelById(levelOrId) : levelOrId;
-    const validation = validatePuzzleNumbers(candidate.crates, candidate.targets);
+    const validation = validateLevelRules(candidate);
     if (!validation.valid) {
       throw new Error(
-        `Invalid level numbers for Level ${candidate.id}: ${validation.errors.join(' ')}`
+        `Invalid level configuration for Level ${candidate.id}: ${validation.errors.join(' ')}`
       );
     }
     this.level = candidate;
@@ -238,12 +240,27 @@ export class PuzzleEngine {
     this.emitHud(true);
   }
 
+  private getActionGuardState() {
+    return {
+      isPlaying: this.isPlaying,
+      isPaused: this.isPaused,
+      canUndo: this.history.length > 0,
+      hasSelection: this.selectedCrateId !== null,
+    };
+  }
+
   public setPaused(paused: boolean): void {
+    const check = validatePlayerAction(
+      paused ? 'PAUSE' : 'RESUME',
+      this.getActionGuardState()
+    );
+    if (!check.allowed) return;
     this.isPaused = paused;
   }
 
   public handleMoveInput(dir: Direction): void {
-    if (!this.isPlaying || this.isPaused) return;
+    const check = validatePlayerAction('MOVE', this.getActionGuardState());
+    if (!check.allowed) return;
     this.autoPath = [];
     if (this.moveCooldown > 0.02) {
       this.queuedDir = dir;
@@ -270,8 +287,12 @@ export class PuzzleEngine {
   }
 
   public deselectCrate(): void {
-    if (this.selectedCrateId === null) return;
-    const prevId = this.selectedCrateId;
+    const check = validatePlayerAction(
+      'DESELECT_BOX',
+      this.getActionGuardState()
+    );
+    if (!check.allowed) return;
+    const prevId = this.selectedCrateId!;
     this.selectedCrateId = null;
     soundFX.playClick();
     this.setStatus(`Box ${prevId} deselected`);
@@ -300,7 +321,8 @@ export class PuzzleEngine {
   }
 
   public handlePointerClick(clientX: number, clientY: number): void {
-    if (!this.isPlaying || this.isPaused) return;
+    const check = validatePlayerAction('SELECT_BOX', this.getActionGuardState());
+    if (!check.allowed) return;
     const cell = this.clientPointToCell(clientX, clientY);
     if (!cell) {
       this.deselectCrate();
@@ -466,7 +488,8 @@ export class PuzzleEngine {
   }
 
   public undo(): void {
-    if (!this.isPlaying || this.isPaused || this.history.length === 0) return;
+    const check = validatePlayerAction('UNDO', this.getActionGuardState());
+    if (!check.allowed) return;
     this.autoPath = [];
     this.queuedDir = null;
     const snap = this.history.pop();
@@ -510,9 +533,35 @@ export class PuzzleEngine {
     if (evaluation.kind === 'BLOCKED') {
       this.autoPath = [];
       this.triggerBump();
-      if (evaluation.reason === 'CRATE_BLOCKED') {
-        this.setStatus('Crate path blocked!');
+      if (evaluation.blockedBy !== 'OUT_OF_BOUNDS') {
+        this.invalidFlash = {
+          x: evaluation.blockedAt.x,
+          y: evaluation.blockedAt.y,
+          life: 0,
+          maxLife: 0.35,
+        };
       }
+      if (evaluation.reason === 'CRATE_BLOCKED') {
+        if (evaluation.blockedBy === 'CRATE') {
+          this.setStatus('Crates cannot push through other crates!');
+        } else if (evaluation.blockedBy === 'GATE_CLOSED') {
+          this.setStatus('Gate is closed — wait before pushing!');
+        } else {
+          this.setStatus('Crate path blocked!');
+        }
+      } else if (evaluation.reason === 'GATE_CLOSED') {
+        this.setStatus('Gate is closed — wait for it to open!');
+      } else if (evaluation.reason === 'OBSTACLE') {
+        this.setStatus('Pillar blocks the way!');
+      } else if (evaluation.reason === 'WALL') {
+        this.setStatus('Wall blocks the way!');
+      }
+      this.eventBus.emit('action:blocked', {
+        direction: dir,
+        position: evaluation.blockedAt,
+        reason: evaluation.reason,
+      });
+      this.emitHud(true);
       return;
     }
 
@@ -520,7 +569,14 @@ export class PuzzleEngine {
       const crate = this.crates.find((c) => c.id === evaluation.crateId);
       if (!crate) return;
 
-      const { nextPlayer, crateFrom, crateTo, targetId, isMatch } = evaluation;
+      const {
+        nextPlayer,
+        crateFrom,
+        crateTo,
+        targetId,
+        isMatch,
+        isCornerDeadlock,
+      } = evaluation;
 
       this.pushHistory();
 
@@ -588,8 +644,27 @@ export class PuzzleEngine {
             position: crateTo,
           });
         }
+      } else if (isCornerDeadlock) {
+        soundFX.playMismatch();
+        this.spawnDust(crateTo.x + 0.5, crateTo.y + 0.5, 8, '#F87171');
+        this.spawnFloatingText(
+          crateTo.x + 0.5,
+          crateTo.y + 0.15,
+          'Corner Trap! (Z)',
+          '#FCA5A5'
+        );
+        this.setStatus(
+          `Box ${crate.id} trapped in a corner! Press Z to Undo or R to Restart.`
+        );
       } else {
         soundFX.playPush();
+      }
+
+      if (isCornerDeadlock) {
+        this.eventBus.emit('crate:deadlocked', {
+          crateId: crate.id,
+          position: crateTo,
+        });
       }
 
       if (this.selectedCrateId !== null) {
@@ -1002,7 +1077,7 @@ export class PuzzleEngine {
   }
 
   private checkVictory(): void {
-    if (this.getMatchedCount() < this.level.targets.length) return;
+    if (!isLevelCompleted(this.level, this.crates)) return;
 
     this.isPlaying = false;
     soundFX.playVictory();
