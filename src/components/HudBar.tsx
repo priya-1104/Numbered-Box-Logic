@@ -65,16 +65,31 @@ export const HudBar: React.FC<HudBarProps> = ({
           <span className="font-display text-sm sm:text-base font-bold text-amber-400 whitespace-nowrap">
             Level {hud.levelId}
           </span>
-          <span className="hidden md:inline text-slate-500" aria-hidden="true">
+          <span className="hidden sm:inline text-slate-500" aria-hidden="true">
+            –
+          </span>
+          <span className="hidden sm:inline text-sm font-semibold text-slate-100 truncate max-w-[170px]">
+            {hud.levelTitle}
+          </span>
+          <span className="hidden lg:inline text-slate-600" aria-hidden="true">
             ·
           </span>
-          <span className="hidden md:inline text-sm font-medium text-slate-200 truncate max-w-[140px]">
-            {hud.levelTitle}
+          <span
+            className={`hidden lg:inline text-xs font-semibold whitespace-nowrap ${
+              hud.difficulty === 'Hard' || hud.difficulty === 'Expert'
+                ? 'text-rose-400'
+                : 'text-slate-300'
+            }`}
+          >
+            Difficulty: {hud.difficulty}
           </span>
           <span className="text-slate-600" aria-hidden="true">
             ·
           </span>
-          <span className="font-mono text-xs sm:text-sm font-bold text-emerald-400 tabular-nums whitespace-nowrap">
+          <span
+            title="Targets Completed"
+            className="font-mono text-xs sm:text-sm font-bold text-emerald-400 tabular-nums whitespace-nowrap"
+          >
             {hud.matchedCount}/{hud.totalCrates}
           </span>
         </div>

@@ -65,13 +65,16 @@ export function renderGameFrame(
   state: RenderFrameState
 ): { originX: number; originY: number; tileSize: number } {
   const { level, time, shakeOffset } = state;
+  const isExpert = level.theme === 'expert';
 
-  // Clear full canvas with deep blueprint slate
-  ctx.fillStyle = '#121A26';
+  // Clear full canvas with blueprint slate (darker obsidian for Expert Challenge)
+  ctx.fillStyle = isExpert ? '#090E18' : '#121A26';
   ctx.fillRect(0, 0, width, height);
 
   // Subtle background blueprint grid
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.045)';
+  ctx.strokeStyle = isExpert
+    ? 'rgba(99, 102, 241, 0.065)'
+    : 'rgba(148, 163, 184, 0.045)';
   ctx.lineWidth = 1;
   const bgStep = 36;
   ctx.beginPath();
@@ -96,7 +99,9 @@ export function renderGameFrame(
 
   // Outer board drop shadow & frame
   ctx.save();
-  ctx.fillStyle = 'rgba(6, 10, 18, 0.65)';
+  ctx.fillStyle = isExpert
+    ? 'rgba(3, 6, 12, 0.78)'
+    : 'rgba(6, 10, 18, 0.65)';
   roundRectPath(
     ctx,
     originX - 8,
@@ -107,7 +112,7 @@ export function renderGameFrame(
   );
   ctx.fill();
 
-  ctx.fillStyle = '#1D293B';
+  ctx.fillStyle = isExpert ? '#121B2B' : '#1D293B';
   roundRectPath(
     ctx,
     originX - 6,
@@ -129,16 +134,26 @@ export function renderGameFrame(
 
       if (ch !== '#') {
         const isEven = (gx + gy) % 2 === 0;
-        ctx.fillStyle = isEven ? '#223146' : '#26374E';
+        ctx.fillStyle = isExpert
+          ? isEven
+            ? '#152032'
+            : '#19263B'
+          : isEven
+            ? '#223146'
+            : '#26374E';
         ctx.fillRect(tx, ty, tileSize, tileSize);
 
         // Subtle tile bevel line
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.035)';
+        ctx.strokeStyle = isExpert
+          ? 'rgba(148, 163, 184, 0.045)'
+          : 'rgba(255, 255, 255, 0.035)';
         ctx.lineWidth = 1;
         ctx.strokeRect(tx + 0.5, ty + 0.5, tileSize - 1, tileSize - 1);
 
         // Tiny floor corner rivets
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
+        ctx.fillStyle = isExpert
+          ? 'rgba(148, 163, 184, 0.18)'
+          : 'rgba(148, 163, 184, 0.14)';
         const rOff = Math.max(3, tileSize * 0.09);
         ctx.fillRect(tx + rOff, ty + rOff, 2, 2);
         ctx.fillRect(tx + tileSize - rOff - 2, ty + tileSize - rOff - 2, 2, 2);
@@ -204,7 +219,15 @@ export function renderGameFrame(
     roundRectPath(ctx, px, py, ps, ps, tileSize * 0.16);
     ctx.fill();
 
-    // Dashed target border
+    // Dashed target border (with luminous aura in expert theme)
+    if (isExpert) {
+      ctx.shadowColor = isMatched
+        ? '#10B981'
+        : isMismatched
+          ? '#EF4444'
+          : pal.highlight;
+      ctx.shadowBlur = isMatched ? 14 : 10;
+    }
     ctx.strokeStyle = isMatched
       ? '#10B981'
       : isMismatched
@@ -215,6 +238,7 @@ export function renderGameFrame(
     ctx.setLineDash(isMatched ? [] : [tileSize * 0.13, tileSize * 0.09]);
     roundRectPath(ctx, px, py, ps, ps, tileSize * 0.16);
     ctx.stroke();
+    ctx.shadowBlur = 0;
     ctx.setLineDash([]);
 
     // Outer pulsing ring linking selected crate to its matching target zone
@@ -370,12 +394,12 @@ export function renderGameFrame(
         }
 
         // Wall main body
-        ctx.fillStyle = '#2B3A4E';
+        ctx.fillStyle = isExpert ? '#1B273B' : '#2B3A4E';
         ctx.fillRect(tx, ty, tileSize, tileSize);
 
         // Top bevel face
         const inset = Math.max(2, tileSize * 0.07);
-        ctx.fillStyle = '#3F5470';
+        ctx.fillStyle = isExpert ? '#2B3B56' : '#3F5470';
         roundRectPath(
           ctx,
           tx + inset * 0.5,
@@ -387,7 +411,7 @@ export function renderGameFrame(
         ctx.fill();
 
         // Top highlight edge
-        ctx.fillStyle = '#577091';
+        ctx.fillStyle = isExpert ? '#435B82' : '#577091';
         ctx.fillRect(
           tx + inset,
           ty + inset * 0.6,
@@ -407,12 +431,12 @@ export function renderGameFrame(
         ctx.fill();
 
         // Pillar base
-        ctx.fillStyle = '#334155';
+        ctx.fillStyle = isExpert ? '#212E43' : '#334155';
         roundRectPath(ctx, ox, oy, os, os, tileSize * 0.18);
         ctx.fill();
 
         // Top metal cap
-        ctx.fillStyle = '#475569';
+        ctx.fillStyle = isExpert ? '#334460' : '#475569';
         roundRectPath(
           ctx,
           ox + 3,

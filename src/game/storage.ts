@@ -1,5 +1,5 @@
 import { GAME_CONFIG } from './config';
-import { LEVELS } from './levels';
+import { getNextLevelId, LEVELS } from './levels';
 import { LevelRecord, PlayerProgress } from './types';
 
 function createEmptyLevelRecord(): LevelRecord {
@@ -8,6 +8,7 @@ function createEmptyLevelRecord(): LevelRecord {
     bestScore: 0,
     bestMoves: null,
     bestTimeSeconds: null,
+    bestStars: 0,
   };
 }
 
@@ -19,12 +20,45 @@ function buildDefaultLevels(): Record<number, LevelRecord> {
   return map;
 }
 
+function buildDefaultUnlocks(
+  levels: Record<number, LevelRecord>,
+  savedUnlocks?: Record<number, boolean>
+): Record<number, boolean> {
+  const unlocks: Record<number, boolean> = {};
+  for (const lvl of LEVELS) {
+    if (lvl.id <= 2) {
+      unlocks[lvl.id] = true;
+    } else {
+      unlocks[lvl.id] = Boolean(
+        savedUnlocks?.[lvl.id] ||
+          levels[lvl.id - 1]?.completed ||
+          levels[lvl.id]?.completed
+      );
+    }
+  }
+  return unlocks;
+}
+
 function createDefaultProgress(): PlayerProgress {
+  const levels = buildDefaultLevels();
   return {
     highScore: 0,
     soundEnabled: true,
-    levels: buildDefaultLevels(),
+    levels,
+    unlockedLevels: buildDefaultUnlocks(levels),
   };
+}
+
+export function isLevelUnlocked(
+  progress: PlayerProgress,
+  levelId: number
+): boolean {
+  if (levelId <= 2) return true;
+  return Boolean(
+    progress.unlockedLevels?.[levelId] ||
+      progress.levels[levelId - 1]?.completed ||
+      progress.levels[levelId]?.completed
+  );
 }
 
 export function loadProgress(): PlayerProgress {
@@ -52,6 +86,7 @@ export function loadProgress(): PlayerProgress {
       soundEnabled:
         typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true,
       levels: mergedLevels,
+      unlockedLevels: buildDefaultUnlocks(mergedLevels, parsed.unlockedLevels),
     };
   } catch {
     return defaults;
@@ -71,18 +106,14 @@ export function recordLevelVictory(
   levelId: number,
   score: number,
   moves: number,
-  elapsedSeconds: number
+  elapsedSeconds: number,
+  stars = 1
 ): { next: PlayerProgress; isNewBest: boolean } {
-  const prevLevel = current.levels[levelId] ?? {
-    completed: false,
-    bestScore: 0,
-    bestMoves: null,
-    bestTimeSeconds: null,
-  };
+  const prevLevel = current.levels[levelId] ?? createEmptyLevelRecord();
 
   const isNewBest = score > prevLevel.bestScore;
 
-  const updatedLevel = {
+  const updatedLevel: LevelRecord = {
     completed: true,
     bestScore: Math.max(prevLevel.bestScore, score),
     bestMoves:
@@ -93,12 +124,20 @@ export function recordLevelVictory(
       prevLevel.bestTimeSeconds === null
         ? elapsedSeconds
         : Math.min(prevLevel.bestTimeSeconds, elapsedSeconds),
+    bestStars: Math.max(prevLevel.bestStars ?? 0, stars),
   };
 
   const nextLevels = {
     ...current.levels,
     [levelId]: updatedLevel,
   };
+
+  const nextUnlocks = buildDefaultUnlocks(nextLevels, current.unlockedLevels);
+  nextUnlocks[levelId] = true;
+  const nextId = getNextLevelId(levelId);
+  if (nextId !== null) {
+    nextUnlocks[nextId] = true;
+  }
 
   const totalBest = Object.values(nextLevels).reduce(
     (sum, rec) => sum + (rec.bestScore || 0),
@@ -109,6 +148,7 @@ export function recordLevelVictory(
     ...current,
     highScore: Math.max(current.highScore, totalBest, score),
     levels: nextLevels,
+    unlockedLevels: nextUnlocks,
   };
 
   saveProgress(next);

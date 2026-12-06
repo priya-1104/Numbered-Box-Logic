@@ -13,6 +13,7 @@ import { validatePuzzleNumbers } from './numberGenerator';
 import { renderGameFrame } from './renderer';
 import {
   computeLiveScore,
+  computeStarRating,
   computeVictoryScore,
   countMatchedCrates,
   evaluateStep,
@@ -1006,14 +1007,30 @@ export class PuzzleEngine {
     this.isPlaying = false;
     soundFX.playVictory();
 
+    const isExpertLevel =
+      this.level.id === 3 || this.level.difficulty === 'Hard';
+
     for (const target of this.level.targets) {
       this.spawnMatchBurst(target.x + 0.5, target.y + 0.5);
     }
+    if (isExpertLevel) {
+      this.spawnMatchBurst(this.player.x + 0.5, this.player.y + 0.5);
+      this.spawnMatchBurst(this.level.cols / 2, this.level.rows / 2);
+    }
 
     const finalScore = this.computeVictoryScore();
+    const stars = computeStarRating(
+      this.moves,
+      this.level.parMoves,
+      this.wholeSeconds,
+      this.level.parTimeSeconds,
+      this.hearts,
+      this.level.maxHearts
+    );
     const summary: VictorySummary = {
       levelId: this.level.id,
       levelTitle: this.level.title,
+      difficulty: this.level.difficulty,
       score: finalScore,
       moves: this.moves,
       parMoves: this.level.parMoves,
@@ -1021,6 +1038,9 @@ export class PuzzleEngine {
       parTimeSeconds: this.level.parTimeSeconds,
       heartsRemaining: this.hearts,
       maxHearts: this.level.maxHearts,
+      stars,
+      isExpertLevel,
+      expertChampionEarned: isExpertLevel,
       isNewBest: false,
       hasNextLevel: hasNextLevel(this.level.id),
     };

@@ -69,7 +69,8 @@ export interface LevelConfig {
   id: number;
   title: string;
   subtitle: string;
-  difficulty: 'Beginner' | 'Intermediate' | 'Advanced' | 'Expert';
+  difficulty: 'Beginner' | 'Intermediate' | 'Advanced' | 'Hard' | 'Expert';
+  theme?: 'standard' | 'expert';
   description: string;
   cols: number;
   rows: number;
@@ -145,17 +146,20 @@ export interface LevelRecord {
   bestScore: number;
   bestMoves: number | null;
   bestTimeSeconds: number | null;
+  bestStars?: number;
 }
 
 export interface PlayerProgress {
   highScore: number;
   soundEnabled: boolean;
   levels: Record<number, LevelRecord>;
+  unlockedLevels?: Record<number, boolean>;
 }
 
 export interface VictorySummary {
   levelId: number;
   levelTitle: string;
+  difficulty: LevelConfig['difficulty'];
   score: number;
   moves: number;
   parMoves: number;
@@ -163,6 +167,9 @@ export interface VictorySummary {
   parTimeSeconds: number;
   heartsRemaining: number;
   maxHearts: number;
+  stars: 1 | 2 | 3;
+  isExpertLevel: boolean;
+  expertChampionEarned: boolean;
   isNewBest: boolean;
   hasNextLevel: boolean;
 }

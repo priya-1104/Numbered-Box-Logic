@@ -1,6 +1,15 @@
 import React from 'react';
-import { ArrowLeft, CheckCircle2, Play, Shuffle } from 'lucide-react';
+import {
+  ArrowLeft,
+  Award,
+  CheckCircle2,
+  Lock,
+  Play,
+  Shuffle,
+  Star,
+} from 'lucide-react';
 import { LEVELS } from '../game/levels';
+import { isLevelUnlocked } from '../game/storage';
 import { PlayerProgress } from '../game/types';
 import { formatDuration } from './HudBar';
 
@@ -17,20 +26,33 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
   onSelectGeneratedLevel,
   onBack,
 }) => {
+  const expertCleared = progress.levels[3]?.completed ?? false;
+
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0D1420]/90 p-4 sm:p-6 overflow-y-auto">
-      <div className="w-full max-w-3xl bg-[#1A2536] border border-slate-700/80 rounded-2xl p-6 sm:p-8 shadow-2xl my-auto">
-        <div className="flex items-center justify-between gap-4 pb-5 border-b border-slate-700/70">
+      <div className="w-full max-w-5xl bg-[#1A2536] border border-slate-700/80 rounded-2xl p-6 sm:p-8 shadow-2xl my-auto">
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-slate-700/70">
           <div>
             <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
               Select Challenge
             </h2>
-            <p className="text-sm text-slate-400 mt-1">
-              High Score:{' '}
-              <span className="font-mono font-bold text-amber-400 tabular-nums">
-                {progress.highScore}
+            <div className="flex flex-wrap items-center gap-3 text-sm text-slate-400 mt-1">
+              <span>
+                High Score:{' '}
+                <span className="font-mono font-bold text-amber-400 tabular-nums">
+                  {progress.highScore}
+                </span>
               </span>
-            </p>
+              {expertCleared && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1.5 text-amber-300 font-semibold">
+                    <Award className="w-4 h-4 text-amber-400" />
+                    Expert Champion
+                  </span>
+                </>
+              )}
+            </div>
           </div>
 
           <button
@@ -43,15 +65,21 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mt-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 mt-6">
           {LEVELS.map((lvl) => {
             const record = progress.levels[lvl.id];
             const isCompleted = record?.completed ?? false;
+            const unlocked = isLevelUnlocked(progress, lvl.id);
+            const bestStars = record?.bestStars ?? 0;
 
             return (
               <div
                 key={lvl.id}
-                className="flex flex-col justify-between bg-[#223044] border border-slate-700 rounded-xl p-5 hover:border-amber-400/70 transition-colors"
+                className={`flex flex-col justify-between rounded-xl p-5 border transition-colors ${
+                  unlocked
+                    ? 'bg-[#223044] border-slate-700 hover:border-amber-400/70'
+                    : 'bg-[#192333] border-slate-800 opacity-85'
+                }`}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 text-xs text-slate-400 mb-2">
@@ -59,20 +87,45 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
                       Level {lvl.id} · {lvl.difficulty} · {lvl.crates.length}{' '}
                       Crates
                     </span>
-                    {isCompleted && (
+                    {!unlocked ? (
+                      <span className="inline-flex items-center gap-1 text-slate-400 font-semibold">
+                        <Lock className="w-3.5 h-3.5" />
+                        Locked
+                      </span>
+                    ) : isCompleted ? (
                       <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         Cleared
                       </span>
-                    )}
+                    ) : null}
                   </div>
 
                   <h3 className="font-display text-xl font-bold text-white">
                     {lvl.title}
                   </h3>
 
+                  {isCompleted && bestStars > 0 && (
+                    <div
+                      className="flex items-center gap-1 mt-1.5"
+                      aria-label={`${bestStars} of 3 stars earned`}
+                    >
+                      {[1, 2, 3].map((starIdx) => (
+                        <Star
+                          key={starIdx}
+                          className={`w-4 h-4 ${
+                            starIdx <= bestStars
+                              ? 'text-amber-400 fill-amber-400'
+                              : 'text-slate-600'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  )}
+
                   <p className="text-sm text-slate-300 leading-relaxed mt-2">
-                    {lvl.description}
+                    {unlocked
+                      ? lvl.description
+                      : `Complete Level ${lvl.id - 1} to unlock ${lvl.title}.`}
                   </p>
 
                   <div className="grid grid-cols-3 gap-2 mt-4 pt-4 border-t border-slate-700/70 text-xs">
@@ -106,18 +159,30 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
                 <div className="mt-5 flex items-center gap-2.5">
                   <button
                     type="button"
+                    disabled={!unlocked}
                     onClick={() => onSelectLevel(lvl.id)}
-                    className="flex-1 h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-bold bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-white"
+                    className="flex-1 h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-bold bg-amber-500 text-slate-950 hover:bg-amber-400 disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-white"
                   >
-                    <Play className="w-4 h-4 fill-slate-950" />
-                    <span>Play Level {lvl.id}</span>
+                    {unlocked ? (
+                      <Play className="w-4 h-4 fill-slate-950" />
+                    ) : (
+                      <Lock className="w-4 h-4" />
+                    )}
+                    <span>
+                      {unlocked ? `Play Level ${lvl.id}` : 'Locked'}
+                    </span>
                   </button>
 
                   <button
                     type="button"
+                    disabled={!unlocked}
                     onClick={() => onSelectGeneratedLevel(lvl.id)}
-                    title={`Play Level ${lvl.id} with freshly generated valid box numbers`}
-                    className="h-11 px-3.5 inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-100 border border-slate-600/80 hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
+                    title={
+                      unlocked
+                        ? `Play Level ${lvl.id} with freshly generated valid box numbers`
+                        : `Complete Level ${lvl.id - 1} to unlock`
+                    }
+                    className="h-11 px-3 inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-100 border border-slate-600/80 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
                   >
                     <Shuffle className="w-4 h-4 text-sky-400" />
                     <span>New Numbers</span>

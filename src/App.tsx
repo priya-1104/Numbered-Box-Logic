@@ -18,6 +18,7 @@ import {
   getTotalLevels,
 } from './game/levels';
 import {
+  isLevelUnlocked,
   loadProgress,
   recordLevelVictory,
   saveProgress,
@@ -97,8 +98,10 @@ export default function App() {
           summary.levelId,
           summary.score,
           summary.moves,
-          summary.elapsedSeconds
+          summary.elapsedSeconds,
+          summary.stars
         );
+        progressRef.current = next;
         setProgress(next);
         setVictorySummary({ ...summary, isNewBest });
         setScreen('VICTORY');
@@ -132,6 +135,7 @@ export default function App() {
   }, []);
 
   const startLevel = useCallback((levelId: number) => {
+    if (!isLevelUnlocked(progressRef.current, levelId)) return;
     soundFX.playClick();
     setVictorySummary(null);
     const config = getLevelById(levelId);
@@ -141,6 +145,7 @@ export default function App() {
   }, []);
 
   const startGeneratedLevel = useCallback((baseLevelId: number) => {
+    if (!isLevelUnlocked(progressRef.current, baseLevelId)) return;
     soundFX.playClick();
     setVictorySummary(null);
     const generated = createGeneratedLevel(baseLevelId);

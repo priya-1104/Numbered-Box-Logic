@@ -115,6 +115,83 @@ export const LEVELS: LevelConfig[] = [
       'Push Crate 3 north past the drone lane to Pad 3, then settle Crates 2 and 1 cleanly.',
     ],
   },
+  {
+    id: 3,
+    title: 'Expert Challenge',
+    subtitle: 'Level 3 · Expert Challenge',
+    difficulty: 'Hard',
+    theme: 'expert',
+    description:
+      'Master a multi-lane vault with three patrolling guard drones, a timed bridge gate, and a strict north tunnel where crate order decides everything.',
+    cols: 13,
+    rows: 9,
+    grid: [
+      '#############',
+      '#...O.......#',
+      '#.#...#.#####',
+      '#.....G.....#',
+      '#.#.O...O.#.#',
+      '#...........#',
+      '#.#.#...#.#.#',
+      '#.....O.....#',
+      '#############',
+    ],
+    playerStart: { x: 1, y: 3 },
+    crates: [
+      { id: 1, x: 3, y: 3 },
+      { id: 2, x: 3, y: 5 },
+      { id: 3, x: 7, y: 5 },
+    ],
+    targets: [
+      { id: 1, x: 11, y: 7 },
+      { id: 2, x: 9, y: 1 },
+      { id: 3, x: 11, y: 1 },
+    ],
+    hazards: [
+      {
+        id: 'drone-west-bridge',
+        axis: 'y',
+        start: { x: 5, y: 1 },
+        end: { x: 5, y: 5 },
+        stepInterval: 0.52,
+        initialPhase: 0,
+      },
+      {
+        id: 'drone-east-vault',
+        axis: 'x',
+        start: { x: 8, y: 3 },
+        end: { x: 11, y: 3 },
+        stepInterval: 0.48,
+        initialPhase: 1,
+      },
+      {
+        id: 'drone-south-lane',
+        axis: 'x',
+        start: { x: 7, y: 7 },
+        end: { x: 10, y: 7 },
+        stepInterval: 0.58,
+        initialPhase: 0,
+      },
+    ],
+    gates: [
+      {
+        id: 'gate-vault-bridge',
+        x: 6,
+        y: 3,
+        cycleDuration: 4.6,
+        openDuration: 2.6,
+        phaseOffset: 0,
+      },
+    ],
+    maxHearts: 3,
+    parMoves: 115,
+    parTimeSeconds: 160,
+    tutorialHints: [
+      'Plan the north tunnel order carefully: Crate 3 must reach Pad 3 before Crate 2 enters Pad 2.',
+      'Push Crate 1 past the timed bridge gate to clear the central shaft, then route Crates 3 and 2 north.',
+      'Time your pushes past patrolling guard drones and guide Crate 1 south into Pad 1 to win.',
+    ],
+  },
 ];
 
 export function getLevelById(id: number): LevelConfig {

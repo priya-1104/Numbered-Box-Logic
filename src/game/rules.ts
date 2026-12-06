@@ -126,3 +126,27 @@ export function computeVictoryScore(
   const heartBonus = heartsRemaining * scoring.perHeartRemaining;
   return base + matchedBonus + moveBonus + timeBonus + heartBonus;
 }
+
+export function computeStarRating(
+  moves: number,
+  parMoves: number,
+  elapsedSeconds: number,
+  parTimeSeconds: number,
+  heartsRemaining: number,
+  maxHearts: number
+): 1 | 2 | 3 {
+  if (
+    moves <= parMoves &&
+    elapsedSeconds <= parTimeSeconds &&
+    heartsRemaining >= Math.max(1, maxHearts - 1)
+  ) {
+    return 3;
+  }
+  if (
+    moves <= Math.ceil(parMoves * 1.35) &&
+    elapsedSeconds <= Math.ceil(parTimeSeconds * 1.35)
+  ) {
+    return 2;
+  }
+  return 1;
+}
