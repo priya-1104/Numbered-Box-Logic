@@ -39,6 +39,7 @@ const INITIAL_HUD: HudSnapshot = {
   score: 0,
   moves: 0,
   elapsedSeconds: 0,
+  timerStatus: 'IDLE',
   matchedCount: 0,
   totalCrates: 2,
   hearts: 3,
@@ -293,11 +294,19 @@ export default function App() {
       touchStartRef.current = null;
     };
 
+    const onVisibilityChange = () => {
+      if (document.hidden && screenRef.current === 'PLAYING') {
+        handlePause();
+      }
+    };
+
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('blur', onWindowBlur);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('blur', onWindowBlur);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [
     handleMove,

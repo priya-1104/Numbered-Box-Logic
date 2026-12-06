@@ -26,6 +26,7 @@ import {
   validateLevelRules,
   validatePlayerAction,
 } from './rules';
+import { GameTimer } from './timer';
 import {
   CrateState,
   Direction,
@@ -74,8 +75,8 @@ export class PuzzleEngine {
 
   private moves = 0;
   private hearts = 3;
-  private levelElapsed = 0;
-  private wholeSeconds = 0;
+  private gameTimer = new GameTimer();
+  private ambientElapsed = 0;
   private totalTime = 0;
   private shakeTimer = 0;
   private shakeIntensity = 0;
@@ -158,6 +159,7 @@ export class PuzzleEngine {
     if (ambient) {
       this.isPlaying = false;
       this.isPaused = false;
+      this.gameTimer.reset();
     }
   }
 
@@ -227,8 +229,12 @@ export class PuzzleEngine {
     this.floatingTexts = [];
     this.moves = 0;
     this.hearts = this.level.maxHearts;
-    this.levelElapsed = 0;
-    this.wholeSeconds = 0;
+    this.ambientElapsed = 0;
+    if (ambient) {
+      this.gameTimer.reset();
+    } else {
+      this.gameTimer.start();
+    }
     this.shakeTimer = 0;
     this.moveCooldown = 0;
     this.queuedDir = null;
@@ -253,6 +259,9 @@ export class PuzzleEngine {
       );
     }
     this.eventBus.emit('level:started', { levelId: this.level.id, ambient });
+    if (!ambient) {
+      this.eventBus.emit('timer:started', { levelId: this.level.id });
+    }
     this.emitHud(true);
   }
 
@@ -272,6 +281,20 @@ export class PuzzleEngine {
     );
     if (!check.allowed) return;
     this.isPaused = paused;
+    if (paused) {
+      if (this.gameTimer.pause()) {
+        this.eventBus.emit('timer:paused', {
+          elapsedSeconds: this.gameTimer.getWholeSeconds(),
+        });
+      }
+    } else {
+      if (this.gameTimer.resume()) {
+        this.eventBus.emit('timer:resumed', {
+          elapsedSeconds: this.gameTimer.getWholeSeconds(),
+        });
+      }
+    }
+    this.emitHud(true);
   }
 
   public handleMoveInput(dir: Direction): void {
@@ -516,7 +539,7 @@ export class PuzzleEngine {
       }
     }
 
-    this.updateGates(this.levelElapsed, false);
+    this.updateGates(this.gameTimer.getElapsedSeconds(), false);
 
     if (this.selectedCrateId !== null) {
       const prevId = this.selectedCrateId;
@@ -610,7 +633,7 @@ export class PuzzleEngine {
       this.moveCooldown = GAME_CONFIG.pushCooldownSeconds;
 
       // Update gate-hold state before post-commit invariant verification
-      this.updateGates(this.levelElapsed, false);
+      this.updateGates(this.gameTimer.getElapsedSeconds(), false);
 
       const postCheck = validateBoardStateConsistency(
         this.level,
@@ -782,7 +805,7 @@ export class PuzzleEngine {
       }
     }
     this.moves = snap.moves;
-    this.updateGates(this.levelElapsed, false);
+    this.updateGates(this.gameTimer.getElapsedSeconds(), false);
   }
 
   private pushHistory(): void {
@@ -898,8 +921,8 @@ export class PuzzleEngine {
 
     // Ambient title animation updates hazards & gates gently
     if (this.isAmbient) {
-      this.levelElapsed += dt;
-      this.updateGates(this.levelElapsed, false);
+      this.ambientElapsed += dt;
+      this.updateGates(this.ambientElapsed, false);
       this.updateHazards(dt, false);
       if (Math.random() < dt * 2.5) {
         this.spawnDust(
@@ -915,7 +938,7 @@ export class PuzzleEngine {
     if (!this.isPlaying) return;
 
     // Active gameplay simulation
-    this.levelElapsed += dt;
+    const wholeSecondIncremented = this.gameTimer.tick(dt);
     if (this.player.invulnTimer > 0) {
       this.player.invulnTimer = Math.max(0, this.player.invulnTimer - dt);
     }
@@ -944,12 +967,10 @@ export class PuzzleEngine {
       }
     }
 
-    this.updateGates(this.levelElapsed, true);
+    this.updateGates(this.gameTimer.getElapsedSeconds(), true);
     this.updateHazards(dt, true);
 
-    const newWholeSec = Math.floor(this.levelElapsed);
-    if (newWholeSec !== this.wholeSeconds) {
-      this.wholeSeconds = newWholeSec;
+    if (wholeSecondIncremented) {
       this.emitHud(false);
     }
   }
@@ -1121,7 +1142,12 @@ export class PuzzleEngine {
 
     if (this.hearts <= 0) {
       this.isPlaying = false;
+      this.gameTimer.stop();
       soundFX.playGameOver();
+      this.eventBus.emit('timer:stopped', {
+        elapsedSeconds: this.gameTimer.getWholeSeconds(),
+        reason: 'GAME_OVER',
+      });
       this.eventBus.emit('level:failed', {
         levelId: this.level.id,
         reason: message,
@@ -1147,7 +1173,7 @@ export class PuzzleEngine {
       this.level,
       this.crates.length,
       this.moves,
-      this.wholeSeconds,
+      this.gameTimer.getWholeSeconds(),
       this.hearts
     );
   }
@@ -1156,7 +1182,13 @@ export class PuzzleEngine {
     if (!isLevelCompleted(this.level, this.crates)) return;
 
     this.isPlaying = false;
+    this.gameTimer.stop();
+    const finalSeconds = this.gameTimer.getWholeSeconds();
     soundFX.playVictory();
+    this.eventBus.emit('timer:stopped', {
+      elapsedSeconds: finalSeconds,
+      reason: 'VICTORY',
+    });
 
     const isExpertLevel =
       this.level.id === 3 || this.level.difficulty === 'Hard';
@@ -1173,7 +1205,7 @@ export class PuzzleEngine {
     const stars = computeStarRating(
       this.moves,
       this.level.parMoves,
-      this.wholeSeconds,
+      finalSeconds,
       this.level.parTimeSeconds,
       this.hearts,
       this.level.maxHearts
@@ -1185,7 +1217,7 @@ export class PuzzleEngine {
       score: finalScore,
       moves: this.moves,
       parMoves: this.level.parMoves,
-      elapsedSeconds: this.wholeSeconds,
+      elapsedSeconds: finalSeconds,
       parTimeSeconds: this.level.parTimeSeconds,
       heartsRemaining: this.hearts,
       maxHearts: this.level.maxHearts,
@@ -1196,6 +1228,7 @@ export class PuzzleEngine {
       hasNextLevel: hasNextLevel(this.level.id),
     };
 
+    this.emitHud(true);
     this.eventBus.emit('level:completed', summary);
 
     // Short celebratory delay so player sees final crate lock & particle burst
@@ -1318,7 +1351,8 @@ export class PuzzleEngine {
       difficulty: this.level.difficulty,
       score: this.computeLiveScore(),
       moves: this.moves,
-      elapsedSeconds: this.wholeSeconds,
+      elapsedSeconds: this.gameTimer.getWholeSeconds(),
+      timerStatus: this.gameTimer.getStatus(),
       matchedCount: this.getMatchedCount(),
       totalCrates: this.crates.length,
       hearts: this.hearts,
@@ -1333,7 +1367,7 @@ export class PuzzleEngine {
 
   private emitHud(force: boolean): void {
     const snap = this.getHudSnapshot();
-    const hash = `${snap.levelId}|${snap.score}|${snap.moves}|${snap.elapsedSeconds}|${snap.matchedCount}|${snap.hearts}|${snap.hasHazards}|${snap.canUndo}|${snap.selectedCrateId}|${snap.statusMessage}|${snap.tutorialStep}`;
+    const hash = `${snap.levelId}|${snap.score}|${snap.moves}|${snap.elapsedSeconds}|${snap.timerStatus}|${snap.matchedCount}|${snap.hearts}|${snap.hasHazards}|${snap.canUndo}|${snap.selectedCrateId}|${snap.statusMessage}|${snap.tutorialStep}`;
     if (force || hash !== this.lastHudHash) {
       this.lastHudHash = hash;
       this.callbacks.onHudChange(snap);

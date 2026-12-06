@@ -2,6 +2,10 @@ import { Direction, GridPos, VictorySummary } from './types';
 
 export interface GameEventMap {
   'level:started': { levelId: number; ambient: boolean };
+  'timer:started': { levelId: number };
+  'timer:paused': { elapsedSeconds: number };
+  'timer:resumed': { elapsedSeconds: number };
+  'timer:stopped': { elapsedSeconds: number; reason: 'VICTORY' | 'GAME_OVER' };
   'player:moved': { from: GridPos; to: GridPos; facing: Direction; moves: number };
   'action:blocked': { direction: Direction; position: GridPos; reason: string };
   'crate:pushed': { crateId: number; from: GridPos; to: GridPos; moves: number };

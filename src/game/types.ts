@@ -1,3 +1,5 @@
+import { TimerStatus } from './timer';
+
 export type GameScreenState =
   | 'TITLE'
   | 'LEVEL_SELECT'
@@ -130,6 +132,7 @@ export interface HudSnapshot {
   score: number;
   moves: number;
   elapsedSeconds: number;
+  timerStatus: TimerStatus;
   matchedCount: number;
   totalCrates: number;
   hearts: number;

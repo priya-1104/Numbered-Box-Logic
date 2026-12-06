@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Clock,
   Grid2X2,
   Heart,
   Pause,
@@ -8,6 +9,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { formatElapsedTime } from '../game/timer';
 import { HudSnapshot } from '../game/types';
 import { Logo } from './Logo';
 
@@ -24,9 +26,7 @@ interface HudBarProps {
 }
 
 export function formatDuration(seconds: number): string {
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  return formatElapsedTime(seconds);
 }
 
 export const HudBar: React.FC<HudBarProps> = ({
@@ -136,9 +136,35 @@ export const HudBar: React.FC<HudBarProps> = ({
           </span>
         </div>
 
-        <div className="flex items-baseline gap-1.5 whitespace-nowrap">
+        <div
+          className="flex items-center gap-1.5 whitespace-nowrap"
+          aria-label={`Elapsed playing time ${formatDuration(hud.elapsedSeconds)}${
+            hud.timerStatus === 'PAUSED'
+              ? ' (Paused)'
+              : hud.timerStatus === 'STOPPED'
+                ? ' (Stopped)'
+                : ''
+          }`}
+        >
+          <Clock
+            className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${
+              hud.timerStatus === 'PAUSED'
+                ? 'text-amber-400'
+                : hud.timerStatus === 'STOPPED'
+                  ? 'text-emerald-400'
+                  : 'text-slate-400'
+            }`}
+          />
           <span className="text-slate-400">Time</span>
-          <span className="font-mono font-bold text-slate-100 tabular-nums">
+          <span
+            className={`font-mono font-bold tabular-nums ${
+              hud.timerStatus === 'PAUSED'
+                ? 'text-amber-300'
+                : hud.timerStatus === 'STOPPED'
+                  ? 'text-emerald-300'
+                  : 'text-slate-100'
+            }`}
+          >
             {formatDuration(hud.elapsedSeconds)}
           </span>
         </div>
