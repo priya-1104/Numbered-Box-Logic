@@ -55,9 +55,9 @@ export const HudBar: React.FC<HudBarProps> = ({
         </span>
       </div>
 
-      {/* Center: Tabular Metrics (Score, Timer, Moves, Hearts in Level 2) */}
+      {/* Center: Tabular Metrics (Score, Timer, Moves, Hearts when hazards exist) */}
       <div className="flex items-center gap-3 sm:gap-5 text-xs sm:text-sm">
-        {hud.levelId === 2 && (
+        {hud.hasHazards && (
           <div
             className="flex items-center gap-1"
             aria-label={`${hud.hearts} of ${hud.maxHearts} hearts remaining`}

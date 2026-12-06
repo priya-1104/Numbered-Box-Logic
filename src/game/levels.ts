@@ -119,3 +119,18 @@ export const LEVELS: LevelConfig[] = [
 export function getLevelById(id: number): LevelConfig {
   return LEVELS.find((lvl) => lvl.id === id) ?? LEVELS[0];
 }
+
+export function getNextLevelId(currentId: number): number | null {
+  const idx = LEVELS.findIndex((lvl) => lvl.id === currentId);
+  if (idx === -1 || idx + 1 >= LEVELS.length) return null;
+  return LEVELS[idx + 1].id;
+}
+
+export function hasNextLevel(currentId: number): boolean {
+  return getNextLevelId(currentId) !== null;
+}
+
+export function getTotalLevels(): number {
+  return LEVELS.length;
+}
+

@@ -1,54 +1,66 @@
-import { PlayerProgress } from './types';
+import { GAME_CONFIG } from './config';
+import { LEVELS } from './levels';
+import { LevelRecord, PlayerProgress } from './types';
 
-const STORAGE_KEY = 'numbered_box_logic_progress_v1';
+function createEmptyLevelRecord(): LevelRecord {
+  return {
+    completed: false,
+    bestScore: 0,
+    bestMoves: null,
+    bestTimeSeconds: null,
+  };
+}
 
-const DEFAULT_PROGRESS: PlayerProgress = {
-  highScore: 0,
-  soundEnabled: true,
-  levels: {
-    1: {
-      completed: false,
-      bestScore: 0,
-      bestMoves: null,
-      bestTimeSeconds: null,
-    },
-    2: {
-      completed: false,
-      bestScore: 0,
-      bestMoves: null,
-      bestTimeSeconds: null,
-    },
-  },
-};
+function buildDefaultLevels(): Record<number, LevelRecord> {
+  const map: Record<number, LevelRecord> = {};
+  for (const lvl of LEVELS) {
+    map[lvl.id] = createEmptyLevelRecord();
+  }
+  return map;
+}
+
+function createDefaultProgress(): PlayerProgress {
+  return {
+    highScore: 0,
+    soundEnabled: true,
+    levels: buildDefaultLevels(),
+  };
+}
 
 export function loadProgress(): PlayerProgress {
+  const defaults = createDefaultProgress();
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return structuredClone(DEFAULT_PROGRESS);
+    const raw = window.localStorage.getItem(GAME_CONFIG.storageKey);
+    if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<PlayerProgress>;
+    const mergedLevels: Record<number, LevelRecord> = { ...defaults.levels };
+
+    if (parsed.levels) {
+      for (const [idStr, rec] of Object.entries(parsed.levels)) {
+        const id = Number(idStr);
+        if (!Number.isNaN(id)) {
+          mergedLevels[id] = {
+            ...createEmptyLevelRecord(),
+            ...(rec ?? {}),
+          };
+        }
+      }
+    }
+
     return {
       highScore: typeof parsed.highScore === 'number' ? parsed.highScore : 0,
       soundEnabled:
         typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true,
-      levels: {
-        1: {
-          ...DEFAULT_PROGRESS.levels[1],
-          ...(parsed.levels?.[1] ?? {}),
-        },
-        2: {
-          ...DEFAULT_PROGRESS.levels[2],
-          ...(parsed.levels?.[2] ?? {}),
-        },
-      },
+      levels: mergedLevels,
     };
   } catch {
-    return structuredClone(DEFAULT_PROGRESS);
+    return defaults;
   }
 }
 
 export function saveProgress(progress: PlayerProgress): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+    window.localStorage.setItem(GAME_CONFIG.storageKey, JSON.stringify(progress));
   } catch {
     // Ignore storage quota / privacy mode errors
   }

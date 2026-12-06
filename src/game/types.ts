@@ -69,7 +69,7 @@ export interface LevelConfig {
   id: number;
   title: string;
   subtitle: string;
-  difficulty: 'Beginner' | 'Advanced';
+  difficulty: 'Beginner' | 'Intermediate' | 'Advanced' | 'Expert';
   description: string;
   cols: number;
   rows: number;
@@ -83,6 +83,7 @@ export interface LevelConfig {
   parMoves: number;
   parTimeSeconds: number;
   tutorialHints: string[];
+  mechanics?: string[];
 }
 
 export interface Particle {
@@ -117,7 +118,7 @@ export interface MoveSnapshot {
 export interface HudSnapshot {
   levelId: number;
   levelTitle: string;
-  difficulty: 'Beginner' | 'Advanced';
+  difficulty: LevelConfig['difficulty'];
   score: number;
   moves: number;
   elapsedSeconds: number;
@@ -125,6 +126,7 @@ export interface HudSnapshot {
   totalCrates: number;
   hearts: number;
   maxHearts: number;
+  hasHazards: boolean;
   canUndo: boolean;
   statusMessage: string | null;
   tutorialStep: number;

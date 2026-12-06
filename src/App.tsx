@@ -11,7 +11,7 @@ import { Logo } from './components/Logo';
 import { TouchControls } from './components/TouchControls';
 import { soundFX } from './game/audio';
 import { PuzzleEngine } from './game/engine';
-import { getLevelById } from './game/levels';
+import { getLevelById, getNextLevelId, getTotalLevels } from './game/levels';
 import {
   loadProgress,
   recordLevelVictory,
@@ -36,6 +36,7 @@ const INITIAL_HUD: HudSnapshot = {
   totalCrates: 2,
   hearts: 3,
   maxHearts: 3,
+  hasHazards: false,
   canUndo: false,
   statusMessage: null,
   tutorialStep: 0,
@@ -341,7 +342,7 @@ export default function App() {
                   </strong>
                 </span>
                 <span aria-hidden="true">·</span>
-                <span>2 Handcrafted Levels</span>
+                <span>{getTotalLevels()} Handcrafted Levels</span>
               </div>
 
               <div className="mt-7 flex flex-wrap items-center gap-3">
@@ -422,7 +423,10 @@ export default function App() {
       {screen === 'VICTORY' && victorySummary && (
         <VictoryModal
           summary={victorySummary}
-          onNextLevel={() => startLevel(victorySummary.levelId + 1)}
+          onNextLevel={() => {
+            const nextId = getNextLevelId(victorySummary.levelId);
+            if (nextId !== null) startLevel(nextId);
+          }}
           onReplay={() => startLevel(victorySummary.levelId)}
           onLevelSelect={handleOpenLevelSelect}
         />

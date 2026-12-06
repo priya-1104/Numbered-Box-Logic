@@ -1,3 +1,4 @@
+import { GAME_CONFIG, getCratePalette } from './config';
 import {
   CrateState,
   Direction,
@@ -31,45 +32,6 @@ export interface RenderFrameState {
   isAmbientPreview?: boolean;
 }
 
-interface CratePalette {
-  face: string;
-  highlight: string;
-  trim: string;
-  shadow: string;
-  glow: string;
-  text: string;
-}
-
-const CRATE_PALETTES: Record<number, CratePalette> = {
-  1: {
-    face: '#F59E0B',
-    highlight: '#FCD34D',
-    trim: '#D97706',
-    shadow: '#92400E',
-    glow: 'rgba(245, 158, 11, 0.35)',
-    text: '#FFFBEB',
-  },
-  2: {
-    face: '#0EA5E9',
-    highlight: '#7DD3FC',
-    trim: '#0284C7',
-    shadow: '#075985',
-    glow: 'rgba(14, 165, 233, 0.35)',
-    text: '#F0F9FF',
-  },
-  3: {
-    face: '#F43F5E',
-    highlight: '#FDA4AF',
-    trim: '#E11D48',
-    shadow: '#9F1239',
-    glow: 'rgba(244, 63, 94, 0.35)',
-    text: '#FFF1F2',
-  },
-};
-
-function getCratePalette(id: number): CratePalette {
-  return CRATE_PALETTES[id] ?? CRATE_PALETTES[1];
-}
 
 function roundRectPath(
   ctx: CanvasRenderingContext2D,
@@ -123,7 +85,7 @@ export function renderGameFrame(
   const availH = Math.max(180, height - padY * 2);
 
   const tileSize = Math.floor(
-    Math.min(availW / level.cols, availH / level.rows, 82)
+    Math.min(availW / level.cols, availH / level.rows, GAME_CONFIG.maxTileSizePx)
   );
   const boardW = tileSize * level.cols;
   const boardH = tileSize * level.rows;

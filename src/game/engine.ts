@@ -1,6 +1,15 @@
 import { soundFX } from './audio';
-import { getLevelById } from './levels';
+import { GAME_CONFIG } from './config';
+import { GameEventBus } from './events';
+import { getLevelById, hasNextLevel } from './levels';
 import { renderGameFrame } from './renderer';
+import {
+  computeLiveScore,
+  computeVictoryScore,
+  countMatchedCrates,
+  evaluateStep,
+  isCellBlocked,
+} from './rules';
 import {
   CrateState,
   Direction,
@@ -20,17 +29,11 @@ export interface EngineCallbacks {
   onGameOver: (reason: string, hud: HudSnapshot) => void;
 }
 
-const DIR_DELTA: Record<Direction, { dx: number; dy: number }> = {
-  UP: { dx: 0, dy: -1 },
-  DOWN: { dx: 0, dy: 1 },
-  LEFT: { dx: -1, dy: 0 },
-  RIGHT: { dx: 1, dy: 0 },
-};
-
 export class PuzzleEngine {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private callbacks: EngineCallbacks;
+  private eventBus = new GameEventBus();
 
   private level: LevelConfig = getLevelById(1);
   private player = {
@@ -91,7 +94,7 @@ export class PuzzleEngine {
     const tick = (now: number) => {
       const rawDt = (now - this.lastFrameTime) / 1000;
       this.lastFrameTime = now;
-      const dt = Math.min(Math.max(rawDt, 0), 0.05);
+      const dt = Math.min(Math.max(rawDt, 0), GAME_CONFIG.maxDeltaSeconds);
 
       this.update(dt);
       this.draw();
@@ -99,6 +102,14 @@ export class PuzzleEngine {
       this.rafId = requestAnimationFrame(tick);
     };
     this.rafId = requestAnimationFrame(tick);
+  }
+
+  public getEventBus(): GameEventBus {
+    return this.eventBus;
+  }
+
+  public getCurrentLevel(): LevelConfig {
+    return this.level;
   }
 
   public destroy(): void {
@@ -110,6 +121,7 @@ export class PuzzleEngine {
       window.clearTimeout(this.victoryTimeoutId);
       this.victoryTimeoutId = null;
     }
+    this.eventBus.clear();
   }
 
   public resize(cssWidth: number, cssHeight: number): void {
@@ -195,6 +207,7 @@ export class PuzzleEngine {
     this.tutorialStep = 0;
 
     this.updateGates(0, false);
+    this.eventBus.emit('level:started', { levelId: this.level.id, ambient });
     this.emitHud(true);
   }
 
@@ -238,37 +251,33 @@ export class PuzzleEngine {
 
   private executeStep(dir: Direction): void {
     this.player.facing = dir;
-    const { dx, dy } = DIR_DELTA[dir];
-    const nx = this.player.x + dx;
-    const ny = this.player.y + dy;
+    const evaluation = evaluateStep(
+      this.level,
+      { x: this.player.x, y: this.player.y },
+      this.crates,
+      this.gates,
+      dir
+    );
 
-    // Check wall/obstacle/gate
-    if (this.isBlockedForMovement(nx, ny)) {
+    if (evaluation.kind === 'BLOCKED') {
       this.triggerBump();
+      if (evaluation.reason === 'CRATE_BLOCKED') {
+        this.setStatus('Crate path blocked!');
+      }
       return;
     }
 
-    const crate = this.crates.find((c) => c.x === nx && c.y === ny);
-    if (crate) {
-      const cx = nx + dx;
-      const cy = ny + dy;
+    if (evaluation.kind === 'PUSH') {
+      const crate = this.crates.find((c) => c.id === evaluation.crateId);
+      if (!crate) return;
 
-      // Crate cannot push through walls, obstacles, closed gates, or other crates
-      if (
-        this.isBlockedForMovement(cx, cy) ||
-        this.crates.some((c) => c.x === cx && c.y === cy)
-      ) {
-        this.triggerBump();
-        this.setStatus('Crate path blocked!');
-        return;
-      }
+      const { nextPlayer, crateFrom, crateTo, targetId, isMatch } = evaluation;
 
-      // Save undo snapshot before mutating
       this.pushHistory();
 
-      // If a patrol hazard is on (cx, cy), gently deflect hazard back
+      // Gently deflect patrol hazard if a crate is pushed onto its tile
       for (const h of this.hazards) {
-        if (h.x === cx && h.y === cy) {
+        if (h.x === crateTo.x && h.y === crateTo.y) {
           h.dir = (h.dir * -1) as 1 | -1;
           const backX = h.x + (h.axis === 'x' ? h.dir : 0);
           const backY = h.y + (h.axis === 'y' ? h.dir : 0);
@@ -279,38 +288,56 @@ export class PuzzleEngine {
         }
       }
 
-      // Move crate & player
-      crate.x = cx;
-      crate.y = cy;
+      crate.x = crateTo.x;
+      crate.y = crateTo.y;
       crate.squash = 0.8;
 
       this.lastSafePlayerPos = { x: this.player.x, y: this.player.y };
-      this.player.x = nx;
-      this.player.y = ny;
+      this.player.x = nextPlayer.x;
+      this.player.y = nextPlayer.y;
       this.player.squash = 0.7;
       this.moves += 1;
-      this.moveCooldown = 0.105;
+      this.moveCooldown = GAME_CONFIG.pushCooldownSeconds;
 
-      this.spawnDust(cx + 0.5, cy + 0.5, 6, '#94A3B8');
+      this.spawnDust(crateTo.x + 0.5, crateTo.y + 0.5, 6, '#94A3B8');
+      this.eventBus.emit('crate:pushed', {
+        crateId: crate.id,
+        from: crateFrom,
+        to: crateTo,
+        moves: this.moves,
+      });
 
-      // Check target zone interaction
-      const target = this.level.targets.find((t) => t.x === cx && t.y === cy);
-      if (target) {
-        if (target.id === crate.id) {
+      if (targetId !== null) {
+        if (isMatch) {
           soundFX.playMatch();
-          this.spawnMatchBurst(cx + 0.5, cy + 0.5);
-          this.spawnFloatingText(cx + 0.5, cy + 0.15, `Pad ${crate.id} Locked!`, '#34D399');
+          this.spawnMatchBurst(crateTo.x + 0.5, crateTo.y + 0.5);
+          this.spawnFloatingText(
+            crateTo.x + 0.5,
+            crateTo.y + 0.15,
+            `Pad ${crate.id} Locked!`,
+            '#34D399'
+          );
           this.setStatus(`Crate ${crate.id} matched!`);
+          this.eventBus.emit('crate:matched', {
+            crateId: crate.id,
+            targetId,
+            position: crateTo,
+          });
         } else {
           soundFX.playMismatch();
-          this.spawnDust(cx + 0.5, cy + 0.5, 8, '#F87171');
+          this.spawnDust(crateTo.x + 0.5, crateTo.y + 0.5, 8, '#F87171');
           this.spawnFloatingText(
-            cx + 0.5,
-            cy + 0.15,
-            `Wrong Pad (${crate.id} ≠ ${target.id})`,
+            crateTo.x + 0.5,
+            crateTo.y + 0.15,
+            `Wrong Pad (${crate.id} ≠ ${targetId})`,
             '#FCA5A5'
           );
           this.setStatus(`Crate ${crate.id} needs Pad ${crate.id}!`);
+          this.eventBus.emit('crate:mismatched', {
+            crateId: crate.id,
+            targetId,
+            position: crateTo,
+          });
         }
       } else {
         soundFX.playPush();
@@ -323,14 +350,22 @@ export class PuzzleEngine {
     }
 
     // Normal player step
+    const prevPos = { x: this.player.x, y: this.player.y };
     this.pushHistory();
-    this.lastSafePlayerPos = { x: this.player.x, y: this.player.y };
-    this.player.x = nx;
-    this.player.y = ny;
+    this.lastSafePlayerPos = prevPos;
+    this.player.x = evaluation.nextPlayer.x;
+    this.player.y = evaluation.nextPlayer.y;
     this.player.squash = 0.35;
     this.moves += 1;
-    this.moveCooldown = 0.09;
+    this.moveCooldown = GAME_CONFIG.stepCooldownSeconds;
     soundFX.playStep();
+
+    this.eventBus.emit('player:moved', {
+      from: prevPos,
+      to: evaluation.nextPlayer,
+      facing: dir,
+      moves: this.moves,
+    });
 
     this.checkHazardCollision();
     this.updateTutorialProgress();
@@ -344,20 +379,13 @@ export class PuzzleEngine {
       crates: this.crates.map((c) => ({ id: c.id, x: c.x, y: c.y })),
       moves: this.moves,
     });
-    if (this.history.length > 250) {
+    if (this.history.length > GAME_CONFIG.maxUndoHistory) {
       this.history.shift();
     }
   }
 
   private isBlockedForMovement(gx: number, gy: number): boolean {
-    if (gx < 0 || gy < 0 || gx >= this.level.cols || gy >= this.level.rows) {
-      return true;
-    }
-    const ch = this.level.grid[gy][gx];
-    if (ch === '#' || ch === 'O') return true;
-    const gate = this.gates.find((g) => g.x === gx && g.y === gy);
-    if (gate && !gate.isOpen) return true;
-    return false;
+    return isCellBlocked(this.level, this.gates, gx, gy);
   }
 
   private triggerBump(): void {
@@ -393,7 +421,7 @@ export class PuzzleEngine {
     this.totalTime += dt;
 
     // Smoothly interpolate visual positions at 60fps
-    const lerpFactor = 1 - Math.exp(-22 * dt);
+    const lerpFactor = 1 - Math.exp(-GAME_CONFIG.visualLerpSpeed * dt);
     this.player.renderX += (this.player.x - this.player.renderX) * lerpFactor;
     this.player.renderY += (this.player.y - this.player.renderY) * lerpFactor;
     this.player.squash = Math.max(0, this.player.squash - dt * 5);
@@ -404,9 +432,10 @@ export class PuzzleEngine {
       c.squash = Math.max(0, c.squash - dt * 5);
     }
 
+    const hazardLerp = 1 - Math.exp(-GAME_CONFIG.hazardLerpSpeed * dt);
     for (const h of this.hazards) {
-      h.renderX += (h.x - h.renderX) * (1 - Math.exp(-16 * dt));
-      h.renderY += (h.y - h.renderY) * (1 - Math.exp(-16 * dt));
+      h.renderX += (h.x - h.renderX) * hazardLerp;
+      h.renderY += (h.y - h.renderY) * hazardLerp;
       h.spinAngle += dt * 7;
     }
 
@@ -511,7 +540,8 @@ export class PuzzleEngine {
       gate.isOpen = shouldBeOpen;
       if (shouldBeOpen) {
         gate.phaseProgress = cyclePos / gate.openDuration;
-        gate.isWarning = gate.openDuration - cyclePos <= 0.75;
+        gate.isWarning =
+          gate.openDuration - cyclePos <= GAME_CONFIG.gateWarningSeconds;
       } else {
         const closedDur = gate.cycleDuration - gate.openDuration;
         gate.phaseProgress = (cyclePos - gate.openDuration) / closedDur;
@@ -520,6 +550,10 @@ export class PuzzleEngine {
 
       if (activePlay && wasOpen !== gate.isOpen) {
         soundFX.playGateShift(gate.isOpen);
+        this.eventBus.emit('gate:shifted', {
+          gateId: gate.id,
+          isOpen: gate.isOpen,
+        });
         // If gate snapped shut while player stands on it, nudge player off + 1 damage
         if (!gate.isOpen && this.player.x === gate.x && this.player.y === gate.y) {
           this.nudgePlayerOffGate(gate);
@@ -627,7 +661,7 @@ export class PuzzleEngine {
 
   private applyHazardDamage(message: string): void {
     this.hearts = Math.max(0, this.hearts - 1);
-    this.player.invulnTimer = 1.4;
+    this.player.invulnTimer = GAME_CONFIG.invulnerabilitySeconds;
     this.shakeTimer = 0.25;
     this.shakeIntensity = 7;
 
@@ -639,10 +673,18 @@ export class PuzzleEngine {
       '#FCA5A5'
     );
     this.setStatus(message);
+    this.eventBus.emit('player:damaged', {
+      reason: message,
+      heartsRemaining: this.hearts,
+    });
 
     if (this.hearts <= 0) {
       this.isPlaying = false;
       soundFX.playGameOver();
+      this.eventBus.emit('level:failed', {
+        levelId: this.level.id,
+        reason: message,
+      });
       this.emitHud(true);
       this.callbacks.onGameOver(message, this.getHudSnapshot());
     } else {
@@ -652,31 +694,21 @@ export class PuzzleEngine {
   }
 
   private getMatchedCount(): number {
-    let matched = 0;
-    for (const target of this.level.targets) {
-      const crate = this.crates.find(
-        (c) => c.x === target.x && c.y === target.y && c.id === target.id
-      );
-      if (crate) matched++;
-    }
-    return matched;
+    return countMatchedCrates(this.level, this.crates);
   }
 
   private computeLiveScore(): number {
-    const matched = this.getMatchedCount();
-    return matched * 250;
+    return computeLiveScore(this.level, this.crates);
   }
 
   private computeVictoryScore(): number {
-    const base = 1000 * this.level.id;
-    const matchedBonus = this.crates.length * 250;
-    const moveBonus = Math.max(0, (this.level.parMoves - this.moves) * 25);
-    const timeBonus = Math.max(
-      0,
-      (this.level.parTimeSeconds - this.wholeSeconds) * 12
+    return computeVictoryScore(
+      this.level,
+      this.crates.length,
+      this.moves,
+      this.wholeSeconds,
+      this.hearts
     );
-    const heartBonus = this.hearts * 150;
-    return base + matchedBonus + moveBonus + timeBonus + heartBonus;
   }
 
   private checkVictory(): void {
@@ -701,14 +733,16 @@ export class PuzzleEngine {
       heartsRemaining: this.hearts,
       maxHearts: this.level.maxHearts,
       isNewBest: false,
-      hasNextLevel: this.level.id < 2,
+      hasNextLevel: hasNextLevel(this.level.id),
     };
+
+    this.eventBus.emit('level:completed', summary);
 
     // Short celebratory delay so player sees final crate lock & particle burst
     this.victoryTimeoutId = window.setTimeout(() => {
       this.victoryTimeoutId = null;
       this.callbacks.onVictory(summary);
-    }, 520);
+    }, GAME_CONFIG.victoryDelayMs);
   }
 
   private spawnDust(
@@ -810,6 +844,7 @@ export class PuzzleEngine {
       totalCrates: this.crates.length,
       hearts: this.hearts,
       maxHearts: this.level.maxHearts,
+      hasHazards: this.hazards.length > 0 || this.gates.length > 0,
       canUndo: this.history.length > 0,
       statusMessage: this.statusMessage,
       tutorialStep: this.tutorialStep,
@@ -818,7 +853,7 @@ export class PuzzleEngine {
 
   private emitHud(force: boolean): void {
     const snap = this.getHudSnapshot();
-    const hash = `${snap.levelId}|${snap.score}|${snap.moves}|${snap.elapsedSeconds}|${snap.matchedCount}|${snap.hearts}|${snap.canUndo}|${snap.statusMessage}|${snap.tutorialStep}`;
+    const hash = `${snap.levelId}|${snap.score}|${snap.moves}|${snap.elapsedSeconds}|${snap.matchedCount}|${snap.hearts}|${snap.hasHazards}|${snap.canUndo}|${snap.statusMessage}|${snap.tutorialStep}`;
     if (force || hash !== this.lastHudHash) {
       this.lastHudHash = hash;
       this.callbacks.onHudChange(snap);
