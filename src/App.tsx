@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Grid2X2, Play, Volume2, VolumeX } from 'lucide-react';
+import { Grid2X2, Play, Volume2, VolumeX, X } from 'lucide-react';
 import {
   GameOverModal,
   PauseModal,
@@ -44,6 +44,7 @@ const INITIAL_HUD: HudSnapshot = {
   maxHearts: 3,
   hasHazards: false,
   canUndo: false,
+  selectedCrateId: null,
   statusMessage: null,
   tutorialStep: 0,
 };
@@ -186,6 +187,10 @@ export default function App() {
 
   const handleUndo = useCallback(() => {
     engineRef.current?.undo();
+  }, []);
+
+  const handleDeselect = useCallback(() => {
+    engineRef.current?.deselectCrate();
   }, []);
 
   const handleMove = useCallback((dir: Direction) => {
@@ -469,10 +474,27 @@ export default function App() {
 
       {/* Subtle Bottom Contextual Hint & Control Strip during Active Play */}
       {screen === 'PLAYING' && (
-        <div className="shrink-0 bg-[#151F2E] border-t border-slate-800/90 px-4 sm:px-6 py-2 flex items-center justify-between gap-4">
-          <p className="text-xs sm:text-sm text-slate-300 truncate mx-auto lg:mx-0">
-            {currentHint}
-          </p>
+        <div className="shrink-0 bg-[#151F2E] border-t border-slate-800/90 px-4 sm:px-6 py-2 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            {hud.selectedCrateId !== null && (
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-xs sm:text-sm font-bold text-amber-300 tabular-nums whitespace-nowrap">
+                  Box {hud.selectedCrateId} Selected
+                </span>
+                <button
+                  type="button"
+                  onClick={handleDeselect}
+                  className="h-7 px-2.5 inline-flex items-center gap-1 rounded-md text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-600/80 hover:bg-slate-700 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Deselect</span>
+                </button>
+              </div>
+            )}
+            <p className="text-xs sm:text-sm text-slate-300 truncate">
+              {currentHint}
+            </p>
+          </div>
           <p className="hidden lg:block text-xs text-slate-400 whitespace-nowrap shrink-0">
             WASD / Arrows / Click Box · Z Undo · R Restart · Esc Pause
           </p>

@@ -6,6 +6,7 @@ import {
   findPlayerPath,
   getCratePushOptions,
   pixelToGridCell,
+  validateCrateSelection,
 } from './grid';
 import { getLevelById, hasNextLevel } from './levels';
 import { validatePuzzleNumbers } from './numberGenerator';
@@ -24,6 +25,7 @@ import {
   FloatingText,
   GridPos,
   HudSnapshot,
+  InvalidSelectionFlash,
   LevelConfig,
   MoveSnapshot,
   Particle,
@@ -81,6 +83,7 @@ export class PuzzleEngine {
   private autoPath: Direction[] = [];
   private hoveredCell: GridPos | null = null;
   private selectedCrateId: number | null = null;
+  private invalidFlash: InvalidSelectionFlash | null = null;
 
   private rafId: number | null = null;
   private victoryTimeoutId: number | null = null;
@@ -224,6 +227,7 @@ export class PuzzleEngine {
     this.autoPath = [];
     this.hoveredCell = null;
     this.selectedCrateId = null;
+    this.invalidFlash = null;
     this.statusMessage = null;
     this.statusTimer = 0;
     this.tutorialStep = 0;
@@ -264,11 +268,41 @@ export class PuzzleEngine {
     return ch !== '#' && ch !== 'O';
   }
 
+  public deselectCrate(): void {
+    if (this.selectedCrateId === null) return;
+    const prevId = this.selectedCrateId;
+    this.selectedCrateId = null;
+    soundFX.playClick();
+    this.setStatus(`Box ${prevId} deselected`);
+    this.eventBus.emit('crate:deselected', { crateId: prevId });
+    this.emitHud(true);
+  }
+
+  private triggerInvalidSelection(
+    x: number,
+    y: number,
+    floatLabel: string,
+    statusMsg: string,
+    reason: string
+  ): void {
+    this.invalidFlash = { x, y, life: 0, maxLife: 0.45 };
+    this.shakeTimer = 0.14;
+    this.shakeIntensity = 3.5;
+    soundFX.playBlocked();
+    this.spawnFloatingText(x + 0.5, y + 0.15, floatLabel, '#FCA5A5');
+    this.setStatus(statusMsg);
+    this.eventBus.emit('selection:rejected', {
+      position: { x, y },
+      reason,
+    });
+    this.emitHud(true);
+  }
+
   public handlePointerClick(clientX: number, clientY: number): void {
     if (!this.isPlaying || this.isPaused) return;
     const cell = this.clientPointToCell(clientX, clientY);
     if (!cell) {
-      this.selectedCrateId = null;
+      this.deselectCrate();
       return;
     }
 
@@ -308,49 +342,90 @@ export class PuzzleEngine {
       }
     }
 
-    // 2. Check if user clicked a numbered box (crate)
+    // 2. Check if user clicked a numbered box (crate) -> select or deselect with rule validation
     const clickedCrate = this.crates.find(
       (c) => c.x === cell.x && c.y === cell.y
     );
     if (clickedCrate) {
-      const dx = clickedCrate.x - this.player.x;
-      const dy = clickedCrate.y - this.player.y;
-      if (Math.abs(dx) + Math.abs(dy) === 1) {
-        const pushDir: Direction =
-          dx === 1 ? 'RIGHT' : dx === -1 ? 'LEFT' : dy === 1 ? 'DOWN' : 'UP';
-        this.selectedCrateId = clickedCrate.id;
-        this.handleMoveInput(pushDir);
+      if (this.selectedCrateId === clickedCrate.id) {
+        this.deselectCrate();
         return;
       }
 
-      if (this.selectedCrateId === clickedCrate.id) {
-        this.selectedCrateId = null;
-      } else {
-        this.selectedCrateId = clickedCrate.id;
-        soundFX.playClick();
-        const opts = getCratePushOptions(
-          this.level,
-          { x: this.player.x, y: this.player.y },
-          clickedCrate,
-          this.crates,
-          this.gates
-        );
-        if (opts.some((o) => o.reachable)) {
-          this.setStatus(
-            `Crate ${clickedCrate.id} selected — tap a green arrow to push`
-          );
-        } else {
-          this.setStatus(
-            `Crate ${clickedCrate.id} selected — clear a side to push`
-          );
+      const validation = validateCrateSelection(
+        this.level,
+        { x: this.player.x, y: this.player.y },
+        clickedCrate,
+        this.crates,
+        this.gates
+      );
+
+      if (!validation.allowed) {
+        if (this.selectedCrateId !== null) {
+          const prevId = this.selectedCrateId;
+          this.selectedCrateId = null;
+          this.eventBus.emit('crate:deselected', { crateId: prevId });
         }
-        this.emitHud(true);
+        const floatLabel =
+          validation.reason === 'LOCKED_ON_TARGET'
+            ? 'Locked!'
+            : validation.reason === 'CRATE_BLOCKED'
+              ? 'Blocked!'
+              : 'Unreachable!';
+        this.triggerInvalidSelection(
+          clickedCrate.x,
+          clickedCrate.y,
+          floatLabel,
+          validation.message,
+          validation.reason
+        );
+        return;
+      }
+
+      this.selectedCrateId = clickedCrate.id;
+      soundFX.playClick();
+      this.setStatus(
+        `Box ${clickedCrate.id} selected — tap a green arrow to push or click again to deselect`
+      );
+      this.eventBus.emit('crate:selected', {
+        crateId: clickedCrate.id,
+        pushOptionsCount: validation.reachableOptions.length,
+      });
+      this.emitHud(true);
+      return;
+    }
+
+    // Clear active selection when clicking another board tile
+    if (this.selectedCrateId !== null) {
+      const prevId = this.selectedCrateId;
+      this.selectedCrateId = null;
+      this.eventBus.emit('crate:deselected', { crateId: prevId });
+    }
+
+    // 3. Guard against walls, pillars, and closed gates
+    if (this.isBlockedForMovement(cell.x, cell.y)) {
+      const ch = this.level.grid[cell.y]?.[cell.x];
+      if (ch === 'G') {
+        this.triggerInvalidSelection(
+          cell.x,
+          cell.y,
+          'Gate Closed!',
+          'Wait for the pneumatic gate to open!',
+          'GATE_CLOSED'
+        );
+      } else {
+        this.triggerInvalidSelection(
+          cell.x,
+          cell.y,
+          'Blocked!',
+          'Walls and pillars cannot be selected!',
+          'WALL_OR_OBSTACLE'
+        );
       }
       return;
     }
 
-    // 3. Clicked an empty floor/pad/open-gate tile: walk there cleanly
-    this.selectedCrateId = null;
+    // 4. Clicked a walkable floor/pad/open-gate tile: walk there if reachable
     const path = findPlayerPath(
       this.level,
       { x: this.player.x, y: this.player.y },
@@ -358,9 +433,20 @@ export class PuzzleEngine {
       this.crates,
       this.gates
     );
-    if (path && path.length > 0) {
-      this.queuedDir = null;
-      this.autoPath = path;
+    if (path !== null) {
+      if (path.length > 0) {
+        this.queuedDir = null;
+        this.autoPath = path;
+      }
+      this.emitHud(true);
+    } else {
+      this.triggerInvalidSelection(
+        cell.x,
+        cell.y,
+        'No Path!',
+        'Cannot reach that tile right now!',
+        'UNREACHABLE_TILE'
+      );
     }
   }
 
@@ -399,6 +485,11 @@ export class PuzzleEngine {
       }
     }
 
+    if (this.selectedCrateId !== null) {
+      const prevId = this.selectedCrateId;
+      this.selectedCrateId = null;
+      this.eventBus.emit('crate:deselected', { crateId: prevId });
+    }
     this.moves = snap.moves;
     this.updateTutorialProgress();
     soundFX.playClick();
@@ -498,6 +589,24 @@ export class PuzzleEngine {
         }
       } else {
         soundFX.playPush();
+      }
+
+      if (this.selectedCrateId !== null) {
+        const sel = this.crates.find((c) => c.id === this.selectedCrateId);
+        if (sel) {
+          const recheck = validateCrateSelection(
+            this.level,
+            { x: this.player.x, y: this.player.y },
+            sel,
+            this.crates,
+            this.gates
+          );
+          if (!recheck.allowed) {
+            const prevId = this.selectedCrateId;
+            this.selectedCrateId = null;
+            this.eventBus.emit('crate:deselected', { crateId: prevId });
+          }
+        }
       }
 
       this.updateTutorialProgress();
@@ -624,6 +733,13 @@ export class PuzzleEngine {
       ft.y -= dt * 0.55;
       if (ft.life >= ft.maxLife) {
         this.floatingTexts.splice(i, 1);
+      }
+    }
+
+    if (this.invalidFlash) {
+      this.invalidFlash.life += dt;
+      if (this.invalidFlash.life >= this.invalidFlash.maxLife) {
+        this.invalidFlash = null;
       }
     }
 
@@ -1020,6 +1136,7 @@ export class PuzzleEngine {
       hoveredCell: this.hoveredCell,
       selectedCrateId: this.selectedCrateId,
       pushOptions,
+      invalidFlash: this.invalidFlash,
     });
   }
 
@@ -1037,6 +1154,7 @@ export class PuzzleEngine {
       maxHearts: this.level.maxHearts,
       hasHazards: this.hazards.length > 0 || this.gates.length > 0,
       canUndo: this.history.length > 0,
+      selectedCrateId: this.selectedCrateId,
       statusMessage: this.statusMessage,
       tutorialStep: this.tutorialStep,
     };
@@ -1044,7 +1162,7 @@ export class PuzzleEngine {
 
   private emitHud(force: boolean): void {
     const snap = this.getHudSnapshot();
-    const hash = `${snap.levelId}|${snap.score}|${snap.moves}|${snap.elapsedSeconds}|${snap.matchedCount}|${snap.hearts}|${snap.hasHazards}|${snap.canUndo}|${snap.statusMessage}|${snap.tutorialStep}`;
+    const hash = `${snap.levelId}|${snap.score}|${snap.moves}|${snap.elapsedSeconds}|${snap.matchedCount}|${snap.hearts}|${snap.hasHazards}|${snap.canUndo}|${snap.selectedCrateId}|${snap.statusMessage}|${snap.tutorialStep}`;
     if (force || hash !== this.lastHudHash) {
       this.lastHudHash = hash;
       this.callbacks.onHudChange(snap);

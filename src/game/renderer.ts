@@ -6,6 +6,7 @@ import {
   DynamicGateState,
   FloatingText,
   GridPos,
+  InvalidSelectionFlash,
   LevelConfig,
   Particle,
   PatrolHazardState,
@@ -35,6 +36,7 @@ export interface RenderFrameState {
   hoveredCell?: GridPos | null;
   selectedCrateId?: number | null;
   pushOptions?: PushOption[];
+  invalidFlash?: InvalidSelectionFlash | null;
 }
 
 
@@ -181,6 +183,8 @@ export function renderGameFrame(
     );
     const isMatched = crateHere?.id === target.id;
     const isMismatched = crateHere !== undefined && crateHere.id !== target.id;
+    const isTargetSelected =
+      state.selectedCrateId === target.id && !state.isAmbientPreview;
 
     const pad = Math.max(4, tileSize * 0.1);
     const px = tx + pad;
@@ -194,7 +198,9 @@ export function renderGameFrame(
       ? 'rgba(16, 185, 129, 0.22)'
       : isMismatched
         ? 'rgba(239, 68, 68, 0.22)'
-        : 'rgba(15, 23, 42, 0.45)';
+        : isTargetSelected
+          ? 'rgba(255, 255, 255, 0.14)'
+          : 'rgba(15, 23, 42, 0.45)';
     roundRectPath(ctx, px, py, ps, ps, tileSize * 0.16);
     ctx.fill();
 
@@ -204,15 +210,33 @@ export function renderGameFrame(
       : isMismatched
         ? '#EF4444'
         : pal.highlight;
-    ctx.globalAlpha = isMatched ? 1 : 0.45 + pulse * 0.45;
-    ctx.lineWidth = Math.max(2, tileSize * 0.055);
+    ctx.globalAlpha = isMatched ? 1 : isTargetSelected ? 0.95 : 0.45 + pulse * 0.45;
+    ctx.lineWidth = Math.max(2, tileSize * (isTargetSelected ? 0.068 : 0.055));
     ctx.setLineDash(isMatched ? [] : [tileSize * 0.13, tileSize * 0.09]);
     roundRectPath(ctx, px, py, ps, ps, tileSize * 0.16);
     ctx.stroke();
     ctx.setLineDash([]);
 
+    // Outer pulsing ring linking selected crate to its matching target zone
+    if (isTargetSelected) {
+      const ringPulse = 0.65 + 0.35 * Math.sin(time * 6);
+      const outPad = Math.max(2, tileSize * 0.04);
+      ctx.globalAlpha = ringPulse;
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = Math.max(2, tileSize * 0.045);
+      roundRectPath(
+        ctx,
+        tx + outPad,
+        ty + outPad,
+        tileSize - outPad * 2,
+        tileSize - outPad * 2,
+        tileSize * 0.18
+      );
+      ctx.stroke();
+    }
+
     // Target corner ticks & number stencil
-    ctx.globalAlpha = 0.85;
+    ctx.globalAlpha = isTargetSelected ? 1 : 0.85;
     ctx.fillStyle = isMatched ? '#34D399' : pal.highlight;
     ctx.font = `800 ${Math.round(tileSize * 0.42)}px Outfit, sans-serif`;
     ctx.textAlign = 'center';
@@ -422,9 +446,12 @@ export function renderGameFrame(
     );
     const isMatched = targetHere?.id === crate.id;
     const isMismatched = targetHere !== undefined && targetHere.id !== crate.id;
+    const isSelected =
+      state.selectedCrateId === crate.id && !state.isAmbientPreview;
 
     const cx = originX + (crate.renderX + 0.5) * tileSize;
-    const cy = originY + (crate.renderY + 0.5) * tileSize;
+    const liftY = isSelected ? -Math.max(2, tileSize * 0.045) : 0;
+    const cy = originY + (crate.renderY + 0.5) * tileSize + liftY;
 
     const sq = crate.squash;
     const scaleX = 1 + sq * 0.14;
@@ -435,8 +462,11 @@ export function renderGameFrame(
     ctx.translate(cx, cy);
     ctx.scale(scaleX, scaleY);
 
-    // Glow if matched
-    if (isMatched) {
+    // Glow if selected or matched
+    if (isSelected) {
+      ctx.shadowColor = '#FFFFFF';
+      ctx.shadowBlur = 18;
+    } else if (isMatched) {
       ctx.shadowColor = '#10B981';
       ctx.shadowBlur = 16;
     } else {
@@ -550,10 +580,22 @@ export function renderGameFrame(
       ctx.stroke();
     }
 
-    // Selection ring & corner brackets when this crate is selected
-    if (state.selectedCrateId === crate.id && !state.isAmbientPreview) {
-      const pulse = 0.75 + 0.25 * Math.sin(time * 6);
-      const selPad = boxSize / 2 + Math.max(3, tileSize * 0.06);
+    // Selection outline, ring & corner brackets when this crate is selected
+    if (isSelected) {
+      const pulse = 0.78 + 0.22 * Math.sin(time * 6);
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.85 * pulse})`;
+      ctx.lineWidth = Math.max(2, tileSize * 0.045);
+      roundRectPath(
+        ctx,
+        -boxSize / 2 - 1,
+        -boxSize / 2 - 1,
+        boxSize + 2,
+        boxSize + 2,
+        tileSize * 0.17
+      );
+      ctx.stroke();
+
+      const selPad = boxSize / 2 + Math.max(4, tileSize * 0.075);
       const arm = Math.max(7, tileSize * 0.17);
       ctx.strokeStyle = `rgba(255, 255, 255, ${pulse})`;
       ctx.lineWidth = Math.max(2.5, tileSize * 0.055);
@@ -647,6 +689,52 @@ export function renderGameFrame(
         ctx.stroke();
         ctx.restore();
       }
+    }
+
+    if (state.invalidFlash && state.invalidFlash.life < state.invalidFlash.maxLife) {
+      const flash = state.invalidFlash;
+      const fade = Math.max(0, 1 - flash.life / flash.maxLife);
+      const fx = originX + flash.x * tileSize;
+      const fy = originY + flash.y * tileSize;
+      const pad = Math.max(3, tileSize * 0.05);
+
+      ctx.save();
+      ctx.fillStyle = `rgba(239, 68, 68, ${0.32 * fade})`;
+      roundRectPath(
+        ctx,
+        fx + pad,
+        fy + pad,
+        tileSize - pad * 2,
+        tileSize - pad * 2,
+        tileSize * 0.14
+      );
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(248, 113, 113, ${0.95 * fade})`;
+      ctx.lineWidth = Math.max(2.5, tileSize * 0.055);
+      roundRectPath(
+        ctx,
+        fx + pad,
+        fy + pad,
+        tileSize - pad * 2,
+        tileSize - pad * 2,
+        tileSize * 0.14
+      );
+      ctx.stroke();
+
+      const cx = fx + tileSize / 2;
+      const cy = fy + tileSize / 2;
+      const xSize = tileSize * 0.18;
+      ctx.strokeStyle = `rgba(254, 226, 226, ${0.95 * fade})`;
+      ctx.lineWidth = Math.max(2.5, tileSize * 0.06);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - xSize, cy - xSize);
+      ctx.lineTo(cx + xSize, cy + xSize);
+      ctx.moveTo(cx + xSize, cy - xSize);
+      ctx.lineTo(cx - xSize, cy + xSize);
+      ctx.stroke();
+      ctx.restore();
     }
   }
 

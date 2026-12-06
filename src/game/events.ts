@@ -6,6 +6,9 @@ export interface GameEventMap {
   'crate:pushed': { crateId: number; from: GridPos; to: GridPos; moves: number };
   'crate:matched': { crateId: number; targetId: number; position: GridPos };
   'crate:mismatched': { crateId: number; targetId: number; position: GridPos };
+  'crate:selected': { crateId: number; pushOptionsCount: number };
+  'crate:deselected': { crateId: number };
+  'selection:rejected': { position: GridPos; reason: string };
   'gate:shifted': { gateId: string; isOpen: boolean };
   'player:damaged': { reason: string; heartsRemaining: number };
   'level:completed': VictorySummary;

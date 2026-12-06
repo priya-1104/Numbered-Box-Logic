@@ -157,3 +157,56 @@ export function getCratePushOptions(
 
   return options;
 }
+
+export type SelectionValidation =
+  | { allowed: true; reachableOptions: PushOption[] }
+  | {
+      allowed: false;
+      reason: 'LOCKED_ON_TARGET' | 'NO_REACHABLE_PUSH' | 'CRATE_BLOCKED';
+      message: string;
+    };
+
+/**
+ * Enforces game rules for selecting a numbered box:
+ * Only crates with at least one reachable, unblocked push direction may be selected.
+ */
+export function validateCrateSelection(
+  level: LevelConfig,
+  playerPos: GridPos,
+  crate: Pick<CrateState, 'id' | 'x' | 'y'>,
+  crates: ReadonlyArray<Pick<CrateState, 'id' | 'x' | 'y'>>,
+  gates: ReadonlyArray<Pick<DynamicGateState, 'x' | 'y' | 'isOpen'>>
+): SelectionValidation {
+  const options = getCratePushOptions(level, playerPos, crate, crates, gates);
+  const reachableOptions = options.filter((o) => o.reachable);
+
+  if (reachableOptions.length > 0) {
+    return { allowed: true, reachableOptions };
+  }
+
+  const isOnMatchingTarget = level.targets.some(
+    (t) => t.id === crate.id && t.x === crate.x && t.y === crate.y
+  );
+
+  if (options.length === 0) {
+    if (isOnMatchingTarget) {
+      return {
+        allowed: false,
+        reason: 'LOCKED_ON_TARGET',
+        message: `Box ${crate.id} is locked on Pad ${crate.id}!`,
+      };
+    }
+    return {
+      allowed: false,
+      reason: 'CRATE_BLOCKED',
+      message: `Box ${crate.id} cannot be pushed from any side!`,
+    };
+  }
+
+  return {
+    allowed: false,
+    reason: 'NO_REACHABLE_PUSH',
+    message: `No reachable push side for Box ${crate.id} right now!`,
+  };
+}
+

@@ -108,6 +108,13 @@ export interface FloatingText {
   maxLife: number;
 }
 
+export interface InvalidSelectionFlash {
+  x: number;
+  y: number;
+  life: number;
+  maxLife: number;
+}
+
 export interface MoveSnapshot {
   player: GridPos;
   facing: Direction;
@@ -128,6 +135,7 @@ export interface HudSnapshot {
   maxHearts: number;
   hasHazards: boolean;
   canUndo: boolean;
+  selectedCrateId: number | null;
   statusMessage: string | null;
   tutorialStep: number;
 }
