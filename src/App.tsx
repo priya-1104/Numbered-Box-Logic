@@ -53,6 +53,8 @@ export default function App() {
     'Caught by a hazard.'
   );
 
+  const [isCellHovered, setIsCellHovered] = useState(false);
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<PuzzleEngine | null>(null);
@@ -60,6 +62,7 @@ export default function App() {
   const prevScreenRef = useRef<GameScreenState>('TITLE');
   const progressRef = useRef<PlayerProgress>(progress);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const wasSwipeRef = useRef(false);
 
   useEffect(() => {
     screenRef.current = screen;
@@ -280,6 +283,7 @@ export default function App() {
   // Swipe gestures on canvas for mobile play
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (screen !== 'PLAYING' || e.touches.length === 0) return;
+    wasSwipeRef.current = false;
     touchStartRef.current = {
       x: e.touches[0].clientX,
       y: e.touches[0].clientY,
@@ -287,7 +291,11 @@ export default function App() {
   };
 
   const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (screen !== 'PLAYING' || !touchStartRef.current || e.changedTouches.length === 0) {
+    if (
+      screen !== 'PLAYING' ||
+      !touchStartRef.current ||
+      e.changedTouches.length === 0
+    ) {
       return;
     }
     const dx = e.changedTouches[0].clientX - touchStartRef.current.x;
@@ -295,11 +303,38 @@ export default function App() {
     touchStartRef.current = null;
 
     if (Math.hypot(dx, dy) < 24) return;
+    wasSwipeRef.current = true;
     if (Math.abs(dx) > Math.abs(dy)) {
       handleMove(dx > 0 ? 'RIGHT' : 'LEFT');
     } else {
       handleMove(dy > 0 ? 'DOWN' : 'UP');
     }
+  };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (screen !== 'PLAYING') {
+      if (isCellHovered) setIsCellHovered(false);
+      return;
+    }
+    const interactive =
+      engineRef.current?.handlePointerMove(e.clientX, e.clientY) ?? false;
+    if (interactive !== isCellHovered) {
+      setIsCellHovered(interactive);
+    }
+  };
+
+  const handleCanvasPointerLeave = () => {
+    engineRef.current?.clearPointerHover();
+    if (isCellHovered) setIsCellHovered(false);
+  };
+
+  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (screen !== 'PLAYING') return;
+    if (wasSwipeRef.current) {
+      wasSwipeRef.current = false;
+      return;
+    }
+    engineRef.current?.handlePointerClick(e.clientX, e.clientY);
   };
 
   const activeLevel = getLevelById(hud.levelId);
@@ -338,7 +373,12 @@ export default function App() {
       >
         <canvas
           ref={canvasRef}
-          className="block w-full h-full"
+          onPointerMove={handleCanvasPointerMove}
+          onPointerLeave={handleCanvasPointerLeave}
+          onClick={handleCanvasClick}
+          className={`block w-full h-full ${
+            isCellHovered ? 'cursor-pointer' : 'cursor-default'
+          }`}
           aria-label="Numbered Box Logic Game Board"
         />
 
@@ -414,7 +454,7 @@ export default function App() {
             {currentHint}
           </p>
           <p className="hidden lg:block text-xs text-slate-400 whitespace-nowrap shrink-0">
-            WASD / Arrows Move · Z Undo · R Restart · Esc Pause
+            WASD / Arrows / Click Box · Z Undo · R Restart · Esc Pause
           </p>
         </div>
       )}

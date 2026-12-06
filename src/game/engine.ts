@@ -1,6 +1,12 @@
 import { soundFX } from './audio';
 import { GAME_CONFIG } from './config';
 import { GameEventBus } from './events';
+import {
+  computeBoardMetrics,
+  findPlayerPath,
+  getCratePushOptions,
+  pixelToGridCell,
+} from './grid';
 import { getLevelById, hasNextLevel } from './levels';
 import { renderGameFrame } from './renderer';
 import {
@@ -15,6 +21,7 @@ import {
   Direction,
   DynamicGateState,
   FloatingText,
+  GridPos,
   HudSnapshot,
   LevelConfig,
   MoveSnapshot,
@@ -70,6 +77,9 @@ export class PuzzleEngine {
   private isAmbient = true;
   private moveCooldown = 0;
   private queuedDir: Direction | null = null;
+  private autoPath: Direction[] = [];
+  private hoveredCell: GridPos | null = null;
+  private selectedCrateId: number | null = null;
 
   private rafId: number | null = null;
   private victoryTimeoutId: number | null = null;
@@ -202,6 +212,9 @@ export class PuzzleEngine {
     this.shakeTimer = 0;
     this.moveCooldown = 0;
     this.queuedDir = null;
+    this.autoPath = [];
+    this.hoveredCell = null;
+    this.selectedCrateId = null;
     this.statusMessage = null;
     this.statusTimer = 0;
     this.tutorialStep = 0;
@@ -217,6 +230,7 @@ export class PuzzleEngine {
 
   public handleMoveInput(dir: Direction): void {
     if (!this.isPlaying || this.isPaused) return;
+    this.autoPath = [];
     if (this.moveCooldown > 0.02) {
       this.queuedDir = dir;
       return;
@@ -224,8 +238,141 @@ export class PuzzleEngine {
     this.executeStep(dir);
   }
 
+  public clearPointerHover(): void {
+    this.hoveredCell = null;
+  }
+
+  public handlePointerMove(clientX: number, clientY: number): boolean {
+    if (!this.isPlaying || this.isPaused) {
+      this.hoveredCell = null;
+      return false;
+    }
+    const cell = this.clientPointToCell(clientX, clientY);
+    this.hoveredCell = cell;
+    if (!cell) return false;
+
+    const ch = this.level.grid[cell.y]?.[cell.x];
+    return ch !== '#' && ch !== 'O';
+  }
+
+  public handlePointerClick(clientX: number, clientY: number): void {
+    if (!this.isPlaying || this.isPaused) return;
+    const cell = this.clientPointToCell(clientX, clientY);
+    if (!cell) {
+      this.selectedCrateId = null;
+      return;
+    }
+
+    // 1. If a crate is selected, check if user clicked one of its green push direction targets
+    if (this.selectedCrateId !== null) {
+      const selectedCrate = this.crates.find(
+        (c) => c.id === this.selectedCrateId
+      );
+      if (selectedCrate) {
+        const pushOptions = getCratePushOptions(
+          this.level,
+          { x: this.player.x, y: this.player.y },
+          selectedCrate,
+          this.crates,
+          this.gates
+        );
+        const chosen = pushOptions.find(
+          (opt) =>
+            opt.reachable &&
+            opt.pushTo.x === cell.x &&
+            opt.pushTo.y === cell.y
+        );
+        if (chosen) {
+          const walk = findPlayerPath(
+            this.level,
+            { x: this.player.x, y: this.player.y },
+            chosen.standAt,
+            this.crates,
+            this.gates
+          );
+          if (walk !== null) {
+            this.queuedDir = null;
+            this.autoPath = [...walk, chosen.dir];
+            return;
+          }
+        }
+      }
+    }
+
+    // 2. Check if user clicked a numbered box (crate)
+    const clickedCrate = this.crates.find(
+      (c) => c.x === cell.x && c.y === cell.y
+    );
+    if (clickedCrate) {
+      const dx = clickedCrate.x - this.player.x;
+      const dy = clickedCrate.y - this.player.y;
+      if (Math.abs(dx) + Math.abs(dy) === 1) {
+        const pushDir: Direction =
+          dx === 1 ? 'RIGHT' : dx === -1 ? 'LEFT' : dy === 1 ? 'DOWN' : 'UP';
+        this.selectedCrateId = clickedCrate.id;
+        this.handleMoveInput(pushDir);
+        return;
+      }
+
+      if (this.selectedCrateId === clickedCrate.id) {
+        this.selectedCrateId = null;
+      } else {
+        this.selectedCrateId = clickedCrate.id;
+        soundFX.playClick();
+        const opts = getCratePushOptions(
+          this.level,
+          { x: this.player.x, y: this.player.y },
+          clickedCrate,
+          this.crates,
+          this.gates
+        );
+        if (opts.some((o) => o.reachable)) {
+          this.setStatus(
+            `Crate ${clickedCrate.id} selected — tap a green arrow to push`
+          );
+        } else {
+          this.setStatus(
+            `Crate ${clickedCrate.id} selected — clear a side to push`
+          );
+        }
+        this.emitHud(true);
+      }
+      return;
+    }
+
+    // 3. Clicked an empty floor/pad/open-gate tile: walk there cleanly
+    this.selectedCrateId = null;
+    const path = findPlayerPath(
+      this.level,
+      { x: this.player.x, y: this.player.y },
+      cell,
+      this.crates,
+      this.gates
+    );
+    if (path && path.length > 0) {
+      this.queuedDir = null;
+      this.autoPath = path;
+    }
+  }
+
+  private clientPointToCell(clientX: number, clientY: number): GridPos | null {
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    const metrics = computeBoardMetrics(
+      rect.width,
+      rect.height,
+      this.level.cols,
+      this.level.rows
+    );
+    return pixelToGridCell(x, y, metrics, this.level.cols, this.level.rows);
+  }
+
   public undo(): void {
     if (!this.isPlaying || this.isPaused || this.history.length === 0) return;
+    this.autoPath = [];
+    this.queuedDir = null;
     const snap = this.history.pop();
     if (!snap) return;
 
@@ -260,6 +407,7 @@ export class PuzzleEngine {
     );
 
     if (evaluation.kind === 'BLOCKED') {
+      this.autoPath = [];
       this.triggerBump();
       if (evaluation.reason === 'CRATE_BLOCKED') {
         this.setStatus('Crate path blocked!');
@@ -502,10 +650,17 @@ export class PuzzleEngine {
     }
 
     if (this.moveCooldown > 0) {
-      this.moveCooldown -= dt;
-      if (this.moveCooldown <= 0 && this.queuedDir) {
+      this.moveCooldown = Math.max(0, this.moveCooldown - dt);
+    }
+
+    if (this.moveCooldown <= 0) {
+      if (this.queuedDir) {
         const nextDir = this.queuedDir;
         this.queuedDir = null;
+        this.autoPath = [];
+        this.executeStep(nextDir);
+      } else if (this.autoPath.length > 0) {
+        const nextDir = this.autoPath.shift()!;
         this.executeStep(nextDir);
       }
     }
@@ -660,6 +815,8 @@ export class PuzzleEngine {
   }
 
   private applyHazardDamage(message: string): void {
+    this.autoPath = [];
+    this.queuedDir = null;
     this.hearts = Math.max(0, this.hearts - 1);
     this.player.invulnTimer = GAME_CONFIG.invulnerabilitySeconds;
     this.shakeTimer = 0.25;
@@ -817,6 +974,21 @@ export class PuzzleEngine {
       y: shakeMag > 0 ? (Math.random() * 2 - 1) * shakeMag : 0,
     };
 
+    const selectedCrate =
+      this.selectedCrateId !== null
+        ? this.crates.find((c) => c.id === this.selectedCrateId) ?? null
+        : null;
+    const pushOptions =
+      selectedCrate && this.isPlaying && !this.isPaused
+        ? getCratePushOptions(
+            this.level,
+            { x: this.player.x, y: this.player.y },
+            selectedCrate,
+            this.crates,
+            this.gates
+          )
+        : [];
+
     renderGameFrame(this.ctx, width, height, {
       level: this.level,
       player: this.player,
@@ -829,6 +1001,9 @@ export class PuzzleEngine {
       shakeOffset,
       time: this.totalTime,
       isAmbientPreview: this.isAmbient,
+      hoveredCell: this.hoveredCell,
+      selectedCrateId: this.selectedCrateId,
+      pushOptions,
     });
   }
 

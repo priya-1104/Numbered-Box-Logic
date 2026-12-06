@@ -1,9 +1,11 @@
-import { GAME_CONFIG, getCratePalette } from './config';
+import { getCratePalette } from './config';
+import { computeBoardMetrics, PushOption } from './grid';
 import {
   CrateState,
   Direction,
   DynamicGateState,
   FloatingText,
+  GridPos,
   LevelConfig,
   Particle,
   PatrolHazardState,
@@ -30,6 +32,9 @@ export interface RenderFrameState {
   shakeOffset: { x: number; y: number };
   time: number;
   isAmbientPreview?: boolean;
+  hoveredCell?: GridPos | null;
+  selectedCrateId?: number | null;
+  pushOptions?: PushOption[];
 }
 
 
@@ -78,19 +83,14 @@ export function renderGameFrame(
   }
   ctx.stroke();
 
-  // Compute responsive board dimensions
-  const padX = width < 640 ? 16 : 36;
-  const padY = width < 640 ? 16 : 28;
-  const availW = Math.max(180, width - padX * 2);
-  const availH = Math.max(180, height - padY * 2);
-
-  const tileSize = Math.floor(
-    Math.min(availW / level.cols, availH / level.rows, GAME_CONFIG.maxTileSizePx)
+  // Compute responsive board dimensions via shared grid geometry module
+  const { tileSize, boardW, boardH, originX, originY } = computeBoardMetrics(
+    width,
+    height,
+    level.cols,
+    level.rows,
+    shakeOffset
   );
-  const boardW = tileSize * level.cols;
-  const boardH = tileSize * level.rows;
-  const originX = Math.floor((width - boardW) / 2 + shakeOffset.x);
-  const originY = Math.floor((height - boardH) / 2 + shakeOffset.y);
 
   // Outer board drop shadow & frame
   ctx.save();
@@ -550,7 +550,104 @@ export function renderGameFrame(
       ctx.stroke();
     }
 
+    // Selection ring & corner brackets when this crate is selected
+    if (state.selectedCrateId === crate.id && !state.isAmbientPreview) {
+      const pulse = 0.75 + 0.25 * Math.sin(time * 6);
+      const selPad = boxSize / 2 + Math.max(3, tileSize * 0.06);
+      const arm = Math.max(7, tileSize * 0.17);
+      ctx.strokeStyle = `rgba(255, 255, 255, ${pulse})`;
+      ctx.lineWidth = Math.max(2.5, tileSize * 0.055);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      // Top-left bracket
+      ctx.moveTo(-selPad, -selPad + arm);
+      ctx.lineTo(-selPad, -selPad);
+      ctx.lineTo(-selPad + arm, -selPad);
+      // Top-right bracket
+      ctx.moveTo(selPad - arm, -selPad);
+      ctx.lineTo(selPad, -selPad);
+      ctx.lineTo(selPad, -selPad + arm);
+      // Bottom-right bracket
+      ctx.moveTo(selPad, selPad - arm);
+      ctx.lineTo(selPad, selPad);
+      ctx.lineTo(selPad - arm, selPad);
+      // Bottom-left bracket
+      ctx.moveTo(-selPad + arm, selPad);
+      ctx.lineTo(-selPad, selPad);
+      ctx.lineTo(-selPad, selPad - arm);
+      ctx.stroke();
+    }
+
     ctx.restore();
+  }
+
+  // 6b. Draw Hover Cell Highlight & Directional Push Indicators for Selected Crate
+  if (!state.isAmbientPreview) {
+    if (state.hoveredCell) {
+      const { x: hx, y: hy } = state.hoveredCell;
+      if (
+        hy >= 0 &&
+        hy < level.rows &&
+        hx >= 0 &&
+        hx < level.cols &&
+        level.grid[hy][hx] !== '#' &&
+        level.grid[hy][hx] !== 'O'
+      ) {
+        const tx = originX + hx * tileSize;
+        const ty = originY + hy * tileSize;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
+        ctx.lineWidth = Math.max(2, tileSize * 0.04);
+        roundRectPath(ctx, tx + 3, ty + 3, tileSize - 6, tileSize - 6, tileSize * 0.14);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    if (state.pushOptions && state.pushOptions.length > 0) {
+      for (const opt of state.pushOptions) {
+        if (!opt.reachable) continue;
+        const ax = originX + (opt.pushTo.x + 0.5) * tileSize;
+        const ay = originY + (opt.pushTo.y + 0.5) * tileSize;
+        const isHovered =
+          state.hoveredCell?.x === opt.pushTo.x &&
+          state.hoveredCell?.y === opt.pushTo.y;
+        const angleMap: Record<Direction, number> = {
+          RIGHT: 0,
+          DOWN: Math.PI / 2,
+          LEFT: Math.PI,
+          UP: -Math.PI / 2,
+        };
+        const r = Math.max(10, tileSize * 0.22);
+
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.fillStyle = isHovered
+          ? 'rgba(16, 185, 129, 0.92)'
+          : 'rgba(16, 185, 129, 0.72)';
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ECFDF5';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        ctx.rotate(angleMap[opt.dir]);
+        ctx.strokeStyle = '#052E16';
+        ctx.lineWidth = Math.max(2.2, tileSize * 0.048);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        const s = r * 0.45;
+        ctx.beginPath();
+        ctx.moveTo(-s, 0);
+        ctx.lineTo(s, 0);
+        ctx.moveTo(s * 0.15, -s * 0.7);
+        ctx.lineTo(s, 0);
+        ctx.lineTo(s * 0.15, s * 0.7);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
   }
 
   // 7. Draw Moving Patrol Hazards
