@@ -7,17 +7,19 @@ import {
   Pause,
   RotateCcw,
   Undo2,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import { formatElapsedTime } from '../game/timer';
 import { HudSnapshot } from '../game/types';
+import { AudioControlsCluster } from './AudioControls';
 import { Logo } from './Logo';
 
 interface HudBarProps {
   hud: HudSnapshot;
   highScore: number;
   soundEnabled: boolean;
+  sfxEnabled: boolean;
+  musicEnabled: boolean;
+  soundVolume: number;
   onHint: () => void;
   onUndo: () => void;
   onRestart: () => void;
@@ -25,6 +27,9 @@ interface HudBarProps {
   onLevelSelect: () => void;
   onTitle: () => void;
   onToggleSound: () => void;
+  onToggleMusic: () => void;
+  onToggleSfx: () => void;
+  onChangeVolume: (volume: number) => void;
 }
 
 export function formatDuration(seconds: number): string {
@@ -35,6 +40,9 @@ export const HudBar: React.FC<HudBarProps> = ({
   hud,
   highScore,
   soundEnabled,
+  sfxEnabled,
+  musicEnabled,
+  soundVolume,
   onHint,
   onUndo,
   onRestart,
@@ -42,6 +50,9 @@ export const HudBar: React.FC<HudBarProps> = ({
   onLevelSelect,
   onTitle,
   onToggleSound,
+  onToggleMusic,
+  onToggleSfx,
+  onChangeVolume,
 }) => {
   return (
     <header className="w-full shrink-0 bg-[#131C2B]/95 backdrop-blur-md border-b border-slate-700/75 px-3 sm:px-5 lg:px-6 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 z-20 shadow-[0_6px_24px_rgba(0,0,0,0.4)]">
@@ -228,19 +239,17 @@ export const HudBar: React.FC<HudBarProps> = ({
           <span className="hidden md:inline">Restart</span>
         </button>
 
-        <button
-          type="button"
-          onClick={onToggleSound}
-          title={soundEnabled ? 'Mute Sound (M)' : 'Enable Sound (M)'}
-          aria-label={soundEnabled ? 'Mute Sound' : 'Enable Sound'}
-          className="h-9 sm:h-10 w-9 sm:w-10 inline-flex items-center justify-center rounded-lg bg-slate-800/95 text-slate-200 border border-slate-700 hover:bg-slate-700 hover:border-slate-500 active:scale-95 transition-all duration-150 shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
-        >
-          {soundEnabled ? (
-            <Volume2 className="w-4 h-4 text-emerald-400" />
-          ) : (
-            <VolumeX className="w-4 h-4 text-slate-400" />
-          )}
-        </button>
+        <AudioControlsCluster
+          size="hud"
+          soundEnabled={soundEnabled}
+          sfxEnabled={sfxEnabled}
+          musicEnabled={musicEnabled}
+          soundVolume={soundVolume}
+          onToggleSound={onToggleSound}
+          onToggleMusic={onToggleMusic}
+          onToggleSfx={onToggleSfx}
+          onChangeVolume={onChangeVolume}
+        />
 
         <button
           type="button"

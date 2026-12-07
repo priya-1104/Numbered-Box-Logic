@@ -11,33 +11,44 @@ import {
   Star,
   Trash2,
   Trophy,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import { getAchievementById } from '../game/achievements';
 import { HudSnapshot, PlayerProgress, VictorySummary } from '../game/types';
 import { AchievementBadgeIcon, getRarityStyle } from './AchievementsModal';
+import { AudioControlsPanel } from './AudioControls';
 import { formatDuration } from './HudBar';
 import { PlayerStatsSection } from './PlayerStatsSection';
 
 interface PauseModalProps {
   hud: HudSnapshot;
   soundEnabled: boolean;
+  sfxEnabled: boolean;
+  musicEnabled: boolean;
+  soundVolume: number;
   onResume: () => void;
   onRestart: () => void;
   onLevelSelect: () => void;
   onTitle: () => void;
   onToggleSound: () => void;
+  onToggleMusic: () => void;
+  onToggleSfx: () => void;
+  onChangeVolume: (volume: number) => void;
 }
 
 export const PauseModal: React.FC<PauseModalProps> = ({
   hud,
   soundEnabled,
+  sfxEnabled,
+  musicEnabled,
+  soundVolume,
   onResume,
   onRestart,
   onLevelSelect,
   onTitle,
   onToggleSound,
+  onToggleMusic,
+  onToggleSfx,
+  onChangeVolume,
 }) => {
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#090E18]/88 backdrop-blur-sm p-4 animate-backdrop-in">
@@ -89,23 +100,16 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             <span>Restart Level</span>
           </button>
 
-          <button
-            type="button"
-            onClick={onToggleSound}
-            className="h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold bg-slate-800/95 text-slate-100 border border-slate-700 hover:bg-slate-700 hover:border-slate-500 active:scale-[0.98] transition-all duration-150 whitespace-nowrap cursor-pointer"
-          >
-            {soundEnabled ? (
-              <>
-                <Volume2 className="w-4 h-4 text-emerald-400" />
-                <span>Sound: On</span>
-              </>
-            ) : (
-              <>
-                <VolumeX className="w-4 h-4 text-slate-400" />
-                <span>Sound: Off</span>
-              </>
-            )}
-          </button>
+          <AudioControlsPanel
+            soundEnabled={soundEnabled}
+            sfxEnabled={sfxEnabled}
+            musicEnabled={musicEnabled}
+            soundVolume={soundVolume}
+            onToggleSound={onToggleSound}
+            onToggleMusic={onToggleMusic}
+            onToggleSfx={onToggleSfx}
+            onChangeVolume={onChangeVolume}
+          />
 
           <div className="grid grid-cols-2 gap-2.5 pt-1">
             <button

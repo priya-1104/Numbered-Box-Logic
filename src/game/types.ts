@@ -269,6 +269,9 @@ export interface PlayerProgress {
   totalScore: number;
   bestScore: number;
   soundEnabled: boolean;
+  sfxEnabled?: boolean;
+  musicEnabled?: boolean;
+  soundVolume?: number;
   lastPlayedLevelId?: number;
   levels: Record<number, LevelRecord>;
   unlockedLevels?: Record<number, boolean>;

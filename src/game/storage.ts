@@ -257,6 +257,9 @@ export function createDefaultProgress(): PlayerProgress {
     totalScore: 0,
     bestScore: 0,
     soundEnabled: true,
+    sfxEnabled: true,
+    musicEnabled: true,
+    soundVolume: 0.75,
     lastPlayedLevelId: 1,
     levels,
     unlockedLevels: buildDefaultUnlocks(levels),
@@ -327,6 +330,11 @@ export function sanitizeLoadedProgress(raw: unknown): PlayerProgress {
     achievements: sanitizeAchievements(raw.achievements),
   });
 
+  const rawVolume =
+    typeof raw.soundVolume === 'number' && Number.isFinite(raw.soundVolume)
+      ? Math.min(1, Math.max(0, Math.round(raw.soundVolume * 100) / 100))
+      : 0.75;
+
   return {
     highScore: Math.max(parsedHigh, legacyTotalBest),
     completedGames: parsedCompletedGames,
@@ -334,6 +342,11 @@ export function sanitizeLoadedProgress(raw: unknown): PlayerProgress {
     bestScore: sanitizedBest,
     soundEnabled:
       typeof raw.soundEnabled === 'boolean' ? raw.soundEnabled : true,
+    sfxEnabled:
+      typeof raw.sfxEnabled === 'boolean' ? raw.sfxEnabled : true,
+    musicEnabled:
+      typeof raw.musicEnabled === 'boolean' ? raw.musicEnabled : true,
+    soundVolume: rawVolume,
     lastPlayedLevelId,
     levels: mergedLevels,
     unlockedLevels,
@@ -412,6 +425,9 @@ export function hasSavedProgress(progress: PlayerProgress): boolean {
       hasBadges ||
       progress.activeSession !== null ||
       !progress.soundEnabled ||
+      progress.sfxEnabled === false ||
+      progress.musicEnabled === false ||
+      (progress.soundVolume !== undefined && progress.soundVolume !== 0.75) ||
       (progress.lastPlayedLevelId ?? 1) > 1
   );
 }

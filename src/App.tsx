@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Award, Grid2X2, Play, Volume2, VolumeX, X } from 'lucide-react';
+import { Award, Grid2X2, Play, X } from 'lucide-react';
 import { AchievementsModal } from './components/AchievementsModal';
+import { AudioControlsCluster } from './components/AudioControls';
 import {
   GameOverModal,
   PauseModal,
@@ -93,7 +94,12 @@ export default function App() {
 
   useEffect(() => {
     progressRef.current = progress;
-    soundFX.setEnabled(progress.soundEnabled);
+    soundFX.applyPreferences({
+      soundEnabled: progress.soundEnabled,
+      sfxEnabled: progress.sfxEnabled ?? true,
+      musicEnabled: progress.musicEnabled ?? true,
+      soundVolume: progress.soundVolume ?? 0.75,
+    });
   }, [progress]);
 
   // Mount isolated Canvas & Engine once
@@ -205,8 +211,9 @@ export default function App() {
   const handleToggleSound = useCallback(() => {
     setProgress((prev) => {
       const nextEnabled = !prev.soundEnabled;
-      soundFX.setEnabled(nextEnabled);
+      soundFX.applyPreferences({ soundEnabled: nextEnabled });
       if (nextEnabled) {
+        soundFX.unlockFromGesture();
         soundFX.playClick();
       }
       const next = { ...prev, soundEnabled: nextEnabled };
@@ -215,10 +222,52 @@ export default function App() {
     });
   }, []);
 
+  const handleToggleMusic = useCallback(() => {
+    setProgress((prev) => {
+      const nextMusic = !(prev.musicEnabled ?? true);
+      soundFX.applyPreferences({ musicEnabled: nextMusic });
+      soundFX.unlockFromGesture();
+      soundFX.playClick();
+      const next = { ...prev, musicEnabled: nextMusic };
+      saveProgress(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleSfx = useCallback(() => {
+    setProgress((prev) => {
+      const nextSfx = !(prev.sfxEnabled ?? true);
+      soundFX.applyPreferences({ sfxEnabled: nextSfx });
+      if (nextSfx) {
+        soundFX.unlockFromGesture();
+        soundFX.playClick();
+      }
+      const next = { ...prev, sfxEnabled: nextSfx };
+      saveProgress(next);
+      return next;
+    });
+  }, []);
+
+  const handleChangeVolume = useCallback((volume: number) => {
+    const clamped = Math.min(1, Math.max(0, Math.round(volume * 100) / 100));
+    setProgress((prev) => {
+      soundFX.applyPreferences({ soundVolume: clamped });
+      soundFX.unlockFromGesture();
+      const next = { ...prev, soundVolume: clamped };
+      saveProgress(next);
+      return next;
+    });
+  }, []);
+
   const handleConfirmResetProgress = useCallback(() => {
     const fresh = resetProgress();
     progressRef.current = fresh;
-    soundFX.setEnabled(fresh.soundEnabled);
+    soundFX.applyPreferences({
+      soundEnabled: fresh.soundEnabled,
+      sfxEnabled: fresh.sfxEnabled ?? true,
+      musicEnabled: fresh.musicEnabled ?? true,
+      soundVolume: fresh.soundVolume ?? 0.75,
+    });
     soundFX.playClick();
     setProgress(fresh);
     setShowResetConfirm(false);
@@ -395,10 +444,15 @@ export default function App() {
     };
 
     const onVisibilityChange = () => {
+      soundFX.setHiddenPaused(document.hidden);
       if (document.hidden && screenRef.current === 'PLAYING') {
         flushActiveSession();
         handlePause();
       }
+    };
+
+    const onFirstGesture = () => {
+      soundFX.unlockFromGesture();
     };
 
     const onStorageChange = (e: StorageEvent) => {
@@ -409,6 +463,8 @@ export default function App() {
     };
 
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerdown', onFirstGesture, { passive: true });
+    window.addEventListener('keydown', onFirstGesture, { passive: true });
     window.addEventListener('blur', onWindowBlur);
     window.addEventListener('beforeunload', flushActiveSession);
     window.addEventListener('pagehide', flushActiveSession);
@@ -416,6 +472,8 @@ export default function App() {
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('keydown', onFirstGesture);
       window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('beforeunload', flushActiveSession);
       window.removeEventListener('pagehide', flushActiveSession);
@@ -512,6 +570,9 @@ export default function App() {
           hud={hud}
           highScore={progress.highScore}
           soundEnabled={progress.soundEnabled}
+          sfxEnabled={progress.sfxEnabled ?? true}
+          musicEnabled={progress.musicEnabled ?? true}
+          soundVolume={progress.soundVolume ?? 0.75}
           onHint={handleHint}
           onUndo={handleUndo}
           onRestart={handleRestart}
@@ -519,6 +580,9 @@ export default function App() {
           onLevelSelect={handleOpenLevelSelect}
           onTitle={handleReturnToTitle}
           onToggleSound={handleToggleSound}
+          onToggleMusic={handleToggleMusic}
+          onToggleSfx={handleToggleSfx}
+          onChangeVolume={handleChangeVolume}
         />
       )}
 
@@ -628,20 +692,17 @@ export default function App() {
                   <span>Badges</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleToggleSound}
-                  aria-label={
-                    progress.soundEnabled ? 'Mute Sound' : 'Unmute Sound'
-                  }
-                  className="h-12 w-12 inline-flex items-center justify-center rounded-xl bg-slate-800/95 text-slate-100 border border-slate-600/80 hover:bg-slate-700/95 hover:border-slate-500 transition-all duration-150 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] shrink-0 cursor-pointer shadow-[0_6px_18px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.06)] focus-visible:outline-2 focus-visible:outline-amber-400"
-                >
-                  {progress.soundEnabled ? (
-                    <Volume2 className="w-5 h-5 text-emerald-400" />
-                  ) : (
-                    <VolumeX className="w-5 h-5 text-slate-400" />
-                  )}
-                </button>
+                <AudioControlsCluster
+                  size="title"
+                  soundEnabled={progress.soundEnabled}
+                  sfxEnabled={progress.sfxEnabled ?? true}
+                  musicEnabled={progress.musicEnabled ?? true}
+                  soundVolume={progress.soundVolume ?? 0.75}
+                  onToggleSound={handleToggleSound}
+                  onToggleMusic={handleToggleMusic}
+                  onToggleSfx={handleToggleSfx}
+                  onChangeVolume={handleChangeVolume}
+                />
               </div>
 
               <PlayerStatsSection
@@ -727,11 +788,17 @@ export default function App() {
         <PauseModal
           hud={hud}
           soundEnabled={progress.soundEnabled}
+          sfxEnabled={progress.sfxEnabled ?? true}
+          musicEnabled={progress.musicEnabled ?? true}
+          soundVolume={progress.soundVolume ?? 0.75}
           onResume={handleResume}
           onRestart={handleRestart}
           onLevelSelect={handleOpenLevelSelect}
           onTitle={handleReturnToTitle}
           onToggleSound={handleToggleSound}
+          onToggleMusic={handleToggleMusic}
+          onToggleSfx={handleToggleSfx}
+          onChangeVolume={handleChangeVolume}
         />
       )}
 
