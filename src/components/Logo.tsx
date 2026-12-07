@@ -20,7 +20,11 @@ export const Logo: React.FC<LogoProps> = ({
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
         aria-hidden="true"
-        className="shrink-0"
+        className={`shrink-0 ${
+          iconOnly
+            ? 'drop-shadow-[0_2px_6px_rgba(245,158,11,0.18)]'
+            : 'drop-shadow-[0_8px_20px_rgba(245,158,11,0.24)]'
+        }`}
       >
         {/* Back cyan crate (#2) */}
         <rect
@@ -94,14 +98,14 @@ export const Logo: React.FC<LogoProps> = ({
             Numbered Box Logic
           </span>
         ) : (
-          <div className="flex flex-col">
+          <div className="flex flex-col min-w-0">
             <h1
-              className="font-display text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.05]"
+              className="font-display text-3xl sm:text-5xl font-extrabold tracking-tight leading-[1.04] bg-gradient-to-b from-white via-slate-100 to-slate-300 bg-clip-text text-transparent drop-shadow-[0_2px_16px_rgba(15,23,42,0.7)]"
               style={{ textWrap: 'balance' }}
             >
               Numbered Box Logic
             </h1>
-            <span className="font-display text-base sm:text-xl font-semibold text-amber-400 tracking-wide mt-1">
+            <span className="font-display text-base sm:text-xl font-bold text-amber-400 tracking-wide mt-1 drop-shadow-[0_1px_10px_rgba(245,158,11,0.28)]">
               Brain Challenge
             </span>
           </div>

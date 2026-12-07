@@ -179,14 +179,29 @@ export interface LevelRecord {
   bestStars?: number;
 }
 
+export interface SavedLevelSession {
+  levelId: number;
+  levelConfig: LevelConfig;
+  player: { x: number; y: number; facing: Direction };
+  crates: Array<{ id: number; x: number; y: number }>;
+  moves: number;
+  hearts: number;
+  elapsedSeconds: number;
+  hintsRemaining: number;
+  history: MoveSnapshot[];
+  savedAt: number;
+}
+
 export interface PlayerProgress {
   highScore: number;
   completedGames: number;
   totalScore: number;
   bestScore: number;
   soundEnabled: boolean;
+  lastPlayedLevelId?: number;
   levels: Record<number, LevelRecord>;
   unlockedLevels?: Record<number, boolean>;
+  activeSession?: SavedLevelSession | null;
 }
 
 export interface PlayerStatsSummary {

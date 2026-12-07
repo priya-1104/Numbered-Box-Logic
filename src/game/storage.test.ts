@@ -1,8 +1,12 @@
+import { getLevelById } from './levels';
 import {
   createDefaultProgress,
   getPlayerStats,
   recordLevelVictory,
+  sanitizeLoadedProgress,
+  saveActiveSession,
 } from './storage';
+import { SavedLevelSession } from './types';
 
 function assert(condition: boolean, message: string): void {
   if (!condition) {
@@ -19,6 +23,7 @@ function assert(condition: boolean, message: string): void {
   assert(stats.bestScore === 0, 'Initial bestScore must be 0');
   assert(stats.levelsCompleted === 0, 'Initial levelsCompleted must be 0');
   assert(stats.totalLevels === 3, 'Total levels should be 3');
+  assert(initial.activeSession === null, 'Initial activeSession must be null');
 }
 
 // 2. Completing games updates completedGames, totalScore, bestScore, and levelsCompleted after every victory
@@ -63,6 +68,123 @@ function assert(condition: boolean, message: string): void {
   assert(stats.totalScore === 7350, 'Total score accumulates to 7350');
   assert(stats.bestScore === 3100, 'Best score updates to 3100');
   assert(stats.levelsCompleted === 3, 'All 3 levels completed');
+}
+
+// 3. Corrupted or invalid saved data recovers safely to valid progress
+{
+  const fromNull = sanitizeLoadedProgress(null);
+  assert(fromNull.highScore === 0, 'Null payload resets to default highScore');
+  assert(fromNull.soundEnabled === true, 'Null payload resets soundEnabled to true');
+  assert(fromNull.activeSession === null, 'Null payload resets activeSession to null');
+
+  const fromArray = sanitizeLoadedProgress([1, 2, 3]);
+  assert(fromArray.unlockedLevels?.[1] === true, 'Array payload restores Level 1 unlock');
+  assert(fromArray.unlockedLevels?.[3] === false, 'Array payload keeps Level 3 locked');
+
+  const corruptedNumbers = sanitizeLoadedProgress({
+    highScore: Number.NaN,
+    completedGames: -10,
+    totalScore: Infinity,
+    bestScore: 'invalid',
+    soundEnabled: false,
+    lastPlayedLevelId: 99,
+    levels: {
+      1: {
+        completed: true,
+        bestScore: -500,
+        bestMoves: -2,
+        bestTimeSeconds: Number.NaN,
+        bestStars: 99,
+      },
+      2: 'bad-record',
+    },
+    unlockedLevels: { 3: 'yes' },
+  });
+  assert(corruptedNumbers.soundEnabled === false, 'Valid soundEnabled setting preserved');
+  assert(corruptedNumbers.lastPlayedLevelId === 1, 'Invalid lastPlayedLevelId falls back safely to 1');
+  assert(corruptedNumbers.levels[1].completed === true, 'Valid completed boolean preserved');
+  assert(corruptedNumbers.levels[1].bestScore === 0, 'Negative bestScore clamped to 0');
+  assert(corruptedNumbers.levels[1].bestMoves === null, 'Negative bestMoves sanitized to null');
+  assert(corruptedNumbers.levels[1].bestStars === 3, 'Excessive stars clamped to 3');
+  assert(corruptedNumbers.unlockedLevels?.[3] === false, 'Non-boolean unlock for Level 3 stays locked');
+}
+
+// 4. Active session validation rejects invalid states and restores valid states, clearing on victory
+{
+  const level1 = getLevelById(1);
+  let progress = createDefaultProgress();
+
+  // Valid in-progress session on Level 1 (crate 1 pushed 1 step, crate 2 moved away from start)
+  const validSession: SavedLevelSession = {
+    levelId: 1,
+    levelConfig: level1,
+    player: { x: 2, y: 2, facing: 'RIGHT' },
+    crates: [
+      { id: 1, x: 4, y: 2 },
+      { id: 2, x: 5, y: 4 },
+    ],
+    moves: 4,
+    hearts: 3,
+    elapsedSeconds: 17.5,
+    hintsRemaining: 2,
+    history: [
+      {
+        player: { x: 1, y: 2 },
+        facing: 'RIGHT',
+        crates: level1.crates.map((c) => ({ ...c })),
+        moves: 0,
+      },
+    ],
+    savedAt: Date.now(),
+  };
+
+  progress = saveActiveSession(progress, validSession);
+  assert(progress.activeSession !== null, 'Valid active session should persist');
+  assert(progress.activeSession?.moves === 4, 'Saved moves preserved');
+  assert(progress.activeSession?.elapsedSeconds === 17.5, 'Saved elapsedSeconds preserved');
+
+  // Victory clears activeSession
+  const win = recordLevelVictory(progress, 1, 1500, 20, 30, 3);
+  assert(win.next.activeSession === null, 'Completing a level clears activeSession');
+
+  // Reject locked Level 3 session when Level 2 is not yet completed
+  const level3 = getLevelById(3);
+  const lockedSession = sanitizeLoadedProgress({
+    ...createDefaultProgress(),
+    activeSession: {
+      levelId: 3,
+      levelConfig: level3,
+      player: { ...level3.playerStart, facing: 'RIGHT' },
+      crates: level3.crates.map((c) => ({ ...c })),
+      moves: 3,
+      hearts: 3,
+      elapsedSeconds: 12,
+      hintsRemaining: 1,
+      history: [],
+      savedAt: Date.now(),
+    },
+  });
+  assert(lockedSession.activeSession === null, 'Session for locked Level 3 must be rejected');
+
+  // Reject overlapping crate/wall session on Level 1
+  const invalidBoardSession = sanitizeLoadedProgress({
+    ...createDefaultProgress(),
+    activeSession: {
+      ...validSession,
+      player: { x: 0, y: 0, facing: 'UP' }, // Wall tile
+    },
+  });
+  assert(invalidBoardSession.activeSession === null, 'Session with player on wall must be rejected');
+
+  // Reject already-solved session
+  const solvedSession = sanitizeLoadedProgress({
+    ...createDefaultProgress(),
+    activeSession: {
+      ...validSession,
+      crates: level1.targets.map((t) => ({ id: t.id, x: t.x, y: t.y })),
+    },
+  });
+  assert(solvedSession.activeSession === null, 'Already completed board session must be rejected');
 }
 
 console.log('All player statistics & storage tests passed.');

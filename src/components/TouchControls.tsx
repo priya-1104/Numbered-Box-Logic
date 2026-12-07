@@ -8,11 +8,11 @@ interface TouchControlsProps {
 
 export const TouchControls: React.FC<TouchControlsProps> = ({ onMove }) => {
   const btnClass =
-    'w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-slate-800/95 border border-slate-600/80 text-slate-100 active:bg-amber-500 active:text-slate-950 active:scale-95 transition-transform flex items-center justify-center select-none touch-manipulation cursor-pointer shadow-md focus-visible:outline-2 focus-visible:outline-amber-400';
+    'w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-gradient-to-b from-slate-700/95 to-slate-800/95 border border-slate-600/80 text-slate-100 hover:border-slate-500 active:from-amber-400 active:to-amber-500 active:text-slate-950 active:scale-95 transition-all duration-100 flex items-center justify-center select-none touch-manipulation cursor-pointer shadow-[0_4px_12px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] focus-visible:outline-2 focus-visible:outline-amber-400';
 
   return (
     <div
-      className="flex lg:hidden items-center justify-center py-2 px-4 bg-[#16202F] border-t border-slate-800 shrink-0"
+      className="flex lg:hidden items-center justify-center py-2.5 px-4 bg-[#131C2B]/95 border-t border-slate-800 shrink-0"
       aria-label="Touch direction pad"
     >
       <div className="grid grid-cols-3 gap-1.5 sm:gap-2">

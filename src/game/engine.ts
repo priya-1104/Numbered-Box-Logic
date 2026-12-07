@@ -44,6 +44,7 @@ import {
   MoveSnapshot,
   Particle,
   PatrolHazardState,
+  SavedLevelSession,
   TileRingEffect,
   VictorySummary,
 } from './types';
@@ -52,6 +53,7 @@ export interface EngineCallbacks {
   onHudChange: (snapshot: HudSnapshot) => void;
   onVictory: (summary: VictorySummary) => void;
   onGameOver: (reason: string, hud: HudSnapshot) => void;
+  onSessionChange?: (session: SavedLevelSession | null) => void;
 }
 
 export class PuzzleEngine {
@@ -278,8 +280,159 @@ export class PuzzleEngine {
     this.eventBus.emit('level:started', { levelId: this.level.id, ambient });
     if (!ambient) {
       this.eventBus.emit('timer:started', { levelId: this.level.id });
+      this.callbacks.onSessionChange?.(null);
     }
     this.emitHud(true);
+  }
+
+  public exportSession(): SavedLevelSession | null {
+    if (!this.isPlaying || this.isAmbient || this.hearts <= 0) {
+      return null;
+    }
+    if (isLevelCompleted(this.level, this.crates)) {
+      return null;
+    }
+    const elapsedSeconds = this.gameTimer.getElapsedSeconds();
+    if (
+      this.moves === 0 &&
+      Math.floor(elapsedSeconds) < 1 &&
+      this.hintsRemaining === this.maxHints &&
+      this.hearts === this.level.maxHearts
+    ) {
+      return null;
+    }
+
+    return {
+      levelId: this.level.id,
+      levelConfig: this.level,
+      player: {
+        x: this.player.x,
+        y: this.player.y,
+        facing: this.player.facing,
+      },
+      crates: this.crates.map((c) => ({ id: c.id, x: c.x, y: c.y })),
+      moves: this.moves,
+      hearts: this.hearts,
+      elapsedSeconds,
+      hintsRemaining: this.hintsRemaining,
+      history: this.history.map((snap) => ({
+        player: { ...snap.player },
+        facing: snap.facing,
+        crates: snap.crates.map((c) => ({ ...c })),
+        moves: snap.moves,
+      })),
+      savedAt: Date.now(),
+    };
+  }
+
+  public restoreSession(session: SavedLevelSession): boolean {
+    if (this.victoryTimeoutId !== null) {
+      window.clearTimeout(this.victoryTimeoutId);
+      this.victoryTimeoutId = null;
+    }
+    const levelValidation = validateLevelRules(session.levelConfig);
+    if (!levelValidation.valid) return false;
+
+    const openGates = session.levelConfig.gates.map((g) => ({
+      x: g.x,
+      y: g.y,
+      isOpen: true,
+    }));
+    const boardCheck = validateBoardStateConsistency(
+      session.levelConfig,
+      session.player,
+      session.crates,
+      openGates
+    );
+    if (!boardCheck.consistent) return false;
+    if (isLevelCompleted(session.levelConfig, session.crates)) return false;
+    if (session.hearts <= 0 || session.hearts > session.levelConfig.maxHearts) {
+      return false;
+    }
+
+    this.level = session.levelConfig;
+    this.isAmbient = false;
+    this.isPlaying = true;
+    this.isPaused = false;
+
+    this.player = {
+      x: session.player.x,
+      y: session.player.y,
+      renderX: session.player.x,
+      renderY: session.player.y,
+      facing: session.player.facing,
+      squash: 0,
+      invulnTimer: 0,
+    };
+    this.lastSafePlayerPos = { x: session.player.x, y: session.player.y };
+
+    this.crates = session.crates.map((c) => ({
+      id: c.id,
+      x: c.x,
+      y: c.y,
+      renderX: c.x,
+      renderY: c.y,
+      squash: 0,
+      selectLift: 0,
+      wobble: 0,
+      matchGlow: 0,
+    }));
+
+    this.hazards = this.level.hazards.map((h) => {
+      const startPos =
+        h.initialPhase && h.initialPhase > 0 ? { ...h.end } : { ...h.start };
+      const startDir: 1 | -1 = h.initialPhase && h.initialPhase > 0 ? -1 : 1;
+      return {
+        ...h,
+        x: startPos.x,
+        y: startPos.y,
+        dir: startDir,
+        renderX: startPos.x,
+        renderY: startPos.y,
+        stepTimer: 0,
+        spinAngle: 0,
+      };
+    });
+
+    this.gates = this.level.gates.map((g) => ({
+      ...g,
+      isOpen: true,
+      isWarning: false,
+      phaseProgress: 0,
+    }));
+
+    this.history = session.history.map((snap) => ({
+      player: { ...snap.player },
+      facing: snap.facing,
+      crates: snap.crates.map((c) => ({ ...c })),
+      moves: snap.moves,
+    }));
+    this.particles = [];
+    this.floatingTexts = [];
+    this.rings = [];
+    this.moves = session.moves;
+    this.hearts = session.hearts;
+    this.ambientElapsed = 0;
+    this.gameTimer.startFrom(session.elapsedSeconds);
+    this.shakeTimer = 0;
+    this.moveCooldown = 0;
+    this.queuedDir = null;
+    this.autoPath = [];
+    this.hoveredCell = null;
+    this.selectedCrateId = null;
+    this.invalidFlash = null;
+    this.activeHint = null;
+    this.maxHints = getHintLimitForDifficulty(this.level.difficulty);
+    this.hintsRemaining = Math.min(this.maxHints, Math.max(0, session.hintsRemaining));
+    this.statusMessage = `Resumed Level ${this.level.id} progress`;
+    this.statusTimer = 2.8;
+
+    this.updateGates(this.gameTimer.getElapsedSeconds(), false);
+    this.updateTutorialProgress();
+    this.eventBus.emit('level:started', { levelId: this.level.id, ambient: false });
+    this.eventBus.emit('timer:started', { levelId: this.level.id });
+    this.emitHud(true);
+    return true;
   }
 
   private getActionGuardState() {
@@ -368,6 +521,7 @@ export class PuzzleEngine {
       dir: hint.dir,
       hintsRemaining: this.hintsRemaining,
     });
+    this.callbacks.onSessionChange?.(this.exportSession());
     this.emitHud(true);
   }
 
@@ -384,6 +538,7 @@ export class PuzzleEngine {
           elapsedSeconds: this.gameTimer.getWholeSeconds(),
         });
       }
+      this.callbacks.onSessionChange?.(this.exportSession());
     } else {
       if (this.gameTimer.resume()) {
         this.eventBus.emit('timer:resumed', {
@@ -660,6 +815,7 @@ export class PuzzleEngine {
     this.moves = snap.moves;
     this.updateTutorialProgress();
     soundFX.playClick();
+    this.callbacks.onSessionChange?.(this.exportSession());
     this.emitHud(true);
   }
 
@@ -873,7 +1029,11 @@ export class PuzzleEngine {
 
       this.updateTutorialProgress();
       this.emitHud(true);
-      this.checkVictory();
+      if (isLevelCompleted(this.level, this.crates)) {
+        this.checkVictory();
+      } else {
+        this.callbacks.onSessionChange?.(this.exportSession());
+      }
       return;
     }
 
@@ -914,6 +1074,7 @@ export class PuzzleEngine {
 
     this.checkHazardCollision();
     this.updateTutorialProgress();
+    this.callbacks.onSessionChange?.(this.exportSession());
     this.emitHud(true);
   }
 
@@ -1304,10 +1465,12 @@ export class PuzzleEngine {
         levelId: this.level.id,
         reason: message,
       });
+      this.callbacks.onSessionChange?.(null);
       this.emitHud(true);
       this.callbacks.onGameOver(message, this.getHudSnapshot());
     } else {
       soundFX.playDamage();
+      this.callbacks.onSessionChange?.(this.exportSession());
       this.emitHud(true);
     }
   }
@@ -1394,6 +1557,7 @@ export class PuzzleEngine {
       hasNextLevel: hasNextLevel(this.level.id),
     };
 
+    this.callbacks.onSessionChange?.(null);
     this.emitHud(true);
     this.eventBus.emit('level:completed', summary);
 

@@ -30,18 +30,18 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
   const expertCleared = progress.levels[3]?.completed ?? false;
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0D1420]/90 p-4 sm:p-6 overflow-y-auto animate-backdrop-in">
-      <div className="w-full max-w-5xl bg-[#1A2536] border border-slate-700/80 rounded-2xl p-6 sm:p-8 shadow-2xl my-auto animate-modal-in">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#090E18]/90 backdrop-blur-sm p-3.5 sm:p-6 overflow-y-auto animate-backdrop-in">
+      <div className="w-full max-w-5xl bg-[#151F31] border border-slate-700/80 rounded-2xl p-5 sm:p-8 shadow-[0_24px_64px_rgba(0,0,0,0.78),inset_0_1px_0_rgba(255,255,255,0.05)] my-auto animate-modal-in">
         <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-slate-700/70">
           <div>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
               Select Challenge
             </h2>
             <div className="flex flex-wrap items-center gap-3 text-sm text-slate-400 mt-1">
               <span>
                 High Score:{' '}
                 <span className="font-mono font-bold text-amber-400 tabular-nums">
-                  {progress.highScore}
+                  {progress.highScore.toLocaleString()}
                 </span>
               </span>
               {expertCleared && (
@@ -59,7 +59,7 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
           <button
             type="button"
             onClick={onBack}
-            className="h-10 px-4 inline-flex items-center gap-2 rounded-lg text-sm font-medium bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="h-10 px-4 inline-flex items-center gap-2 rounded-lg text-sm font-medium bg-slate-800/95 text-slate-200 border border-slate-700 hover:bg-slate-700 hover:border-slate-500 active:scale-95 transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back</span>
@@ -68,7 +68,7 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
 
         <PlayerStatsSection progress={progress} className="mt-5" />
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 mt-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 mt-5">
           {LEVELS.map((lvl) => {
             const record = progress.levels[lvl.id];
             const isCompleted = record?.completed ?? false;
@@ -78,10 +78,10 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
             return (
               <div
                 key={lvl.id}
-                className={`flex flex-col justify-between rounded-xl p-5 border transition-colors ${
+                className={`flex flex-col justify-between rounded-xl p-5 border transition-all duration-150 ${
                   unlocked
-                    ? 'bg-[#223044] border-slate-700 hover:border-amber-400/70'
-                    : 'bg-[#192333] border-slate-800 opacity-85'
+                    ? 'bg-[#1D293E] border-slate-700/90 hover:border-amber-400/70 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-10px_rgba(245,158,11,0.2)] shadow-[0_8px_24px_-8px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.04)]'
+                    : 'bg-[#141D2C] border-slate-800 opacity-85'
                 }`}
               >
                 <div>
@@ -164,7 +164,7 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
                     type="button"
                     disabled={!unlocked}
                     onClick={() => onSelectLevel(lvl.id)}
-                    className="flex-1 h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-bold bg-amber-500 text-slate-950 hover:bg-amber-400 disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-white"
+                    className="flex-1 h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-bold bg-gradient-to-b from-amber-400 to-amber-500 text-slate-950 hover:from-amber-300 hover:to-amber-400 disabled:from-slate-700 disabled:to-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed active:scale-[0.98] transition-all duration-150 whitespace-nowrap cursor-pointer shadow-[0_6px_16px_-4px_rgba(245,158,11,0.35),inset_0_1px_0_rgba(255,255,255,0.35)] disabled:shadow-none focus-visible:outline-2 focus-visible:outline-white"
                   >
                     {unlocked ? (
                       <Play className="w-4 h-4 fill-slate-950" />
@@ -185,7 +185,7 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
                         ? `Play Level ${lvl.id} with freshly generated valid box numbers`
                         : `Complete Level ${lvl.id - 1} to unlock`
                     }
-                    className="h-11 px-3 inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-100 border border-slate-600/80 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
+                    className="h-11 px-3 inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold bg-slate-800/95 text-slate-100 border border-slate-600/80 hover:bg-slate-700 hover:border-slate-500 disabled:opacity-40 disabled:cursor-not-allowed active:scale-[0.98] transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
                   >
                     <Shuffle className="w-4 h-4 text-sky-400" />
                     <span>New Numbers</span>

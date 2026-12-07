@@ -5,7 +5,7 @@ import {
   PauseModal,
   VictoryModal,
 } from './components/GameModals';
-import { HudBar } from './components/HudBar';
+import { HudBar, formatDuration } from './components/HudBar';
 import { LevelSelectModal } from './components/LevelSelectModal';
 import { Logo } from './components/Logo';
 import { PlayerStatsSection } from './components/PlayerStatsSection';
@@ -22,6 +22,7 @@ import {
   isLevelUnlocked,
   loadProgress,
   recordLevelVictory,
+  saveActiveSession,
   saveProgress,
 } from './game/storage';
 import {
@@ -116,6 +117,11 @@ export default function App() {
         setGameOverReason(reason);
         setScreen('GAME_OVER');
       },
+      onSessionChange: (session) => {
+        const next = saveActiveSession(progressRef.current, session);
+        progressRef.current = next;
+        setProgress(next);
+      },
     });
 
     engineRef.current = engine;
@@ -158,6 +164,23 @@ export default function App() {
     engineRef.current?.loadLevel(generated, false);
     setScreen('PLAYING');
   }, []);
+
+  const handleResumeSavedSession = useCallback(() => {
+    const saved = progressRef.current.activeSession;
+    if (!saved) return;
+    soundFX.playClick();
+    setVictorySummary(null);
+    activeLevelConfigRef.current = saved.levelConfig;
+    const restored = engineRef.current?.restoreSession(saved) ?? false;
+    if (restored) {
+      setScreen('PLAYING');
+    } else {
+      const next = saveActiveSession(progressRef.current, null);
+      progressRef.current = next;
+      setProgress(next);
+      startLevel(saved.levelId);
+    }
+  }, [startLevel]);
 
   const handleToggleSound = useCallback(() => {
     setProgress((prev) => {
@@ -236,6 +259,18 @@ export default function App() {
 
   const handleReturnToTitle = useCallback(() => {
     soundFX.playClick();
+    if (
+      screenRef.current === 'PLAYING' ||
+      screenRef.current === 'PAUSED' ||
+      screenRef.current === 'LEVEL_SELECT'
+    ) {
+      const session = engineRef.current?.exportSession() ?? null;
+      if (session) {
+        const next = saveActiveSession(progressRef.current, session);
+        progressRef.current = next;
+        setProgress(next);
+      }
+    }
     setVictorySummary(null);
     engineRef.current?.loadLevel(2, true);
     setScreen('TITLE');
@@ -259,7 +294,11 @@ export default function App() {
 
       if (screenRef.current === 'TITLE') {
         if (key === 'Enter' || key === ' ') {
-          startLevel(1);
+          if (progressRef.current.activeSession) {
+            handleResumeSavedSession();
+          } else {
+            startLevel(1);
+          }
         } else if (lower === 'm') {
           handleToggleSound();
         }
@@ -300,22 +339,36 @@ export default function App() {
       }
     };
 
+    const flushActiveSession = () => {
+      if (screenRef.current === 'PLAYING' || screenRef.current === 'PAUSED') {
+        const session = engineRef.current?.exportSession() ?? null;
+        if (session) {
+          const next = saveActiveSession(progressRef.current, session);
+          progressRef.current = next;
+          setProgress(next);
+        }
+      }
+    };
+
     const onWindowBlur = () => {
       touchStartRef.current = null;
     };
 
     const onVisibilityChange = () => {
       if (document.hidden && screenRef.current === 'PLAYING') {
+        flushActiveSession();
         handlePause();
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('blur', onWindowBlur);
+    window.addEventListener('beforeunload', flushActiveSession);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('blur', onWindowBlur);
+      window.removeEventListener('beforeunload', flushActiveSession);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [
@@ -324,6 +377,7 @@ export default function App() {
     handlePause,
     handleRestart,
     handleResume,
+    handleResumeSavedSession,
     handleToggleSound,
     handleUndo,
     startLevel,
@@ -394,8 +448,10 @@ export default function App() {
       Math.min(hud.tutorialStep, activeLevel.tutorialHints.length - 1)
     ];
 
+  const savedSession = progress.activeSession ?? null;
+
   return (
-    <div className="h-dvh w-screen overflow-hidden flex flex-col bg-[#121A26] select-none">
+    <div className="h-dvh w-screen overflow-hidden flex flex-col bg-[#0D131F] select-none">
       {/* Playing HUD Bar */}
       {(screen === 'PLAYING' ||
         screen === 'PAUSED' ||
@@ -435,42 +491,76 @@ export default function App() {
 
         {/* Title Screen Overlay */}
         {screen === 'TITLE' && (
-          <div className="absolute inset-0 z-30 flex items-center justify-center md:justify-start bg-gradient-to-r from-[#0E1521]/95 via-[#0E1521]/82 to-[#0E1521]/35 p-5 sm:p-10 md:pl-16 overflow-y-auto">
-            <div className="w-full max-w-xl flex flex-col items-start my-auto">
+          <div className="absolute inset-0 z-30 flex items-center justify-center md:justify-start bg-gradient-to-r from-[#090E18]/96 via-[#0D1524]/88 to-[#0D1524]/45 p-4 sm:p-8 md:pl-14 lg:pl-20 overflow-y-auto">
+            {/* Subtle ambient dark gaming radial lights */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(245,158,11,0.12),transparent_48%),radial-gradient(ellipse_at_bottom_right,rgba(14,165,233,0.11),transparent_52%)]"
+            />
+
+            <div className="relative w-full max-w-xl flex flex-col items-start my-auto animate-hero-in rounded-2xl sm:rounded-3xl bg-[#0F1727]/80 md:bg-transparent backdrop-blur-md md:backdrop-blur-none border border-slate-700/60 md:border-transparent p-5 sm:p-7 md:p-0 shadow-[0_24px_60px_rgba(0,0,0,0.65)] md:shadow-none">
               <Logo />
 
-              <p className="mt-4 sm:mt-5 text-base sm:text-lg text-slate-300 leading-relaxed max-w-md">
+              <p className="mt-4 sm:mt-5 text-sm sm:text-base md:text-lg text-slate-300 leading-relaxed max-w-lg">
                 Push numbered crates into their matching target zones around
                 pillars, timed pneumatic gates, and patrolling guard drones.
               </p>
 
-              <div className="mt-4 flex items-center gap-4 text-sm text-slate-400">
+              <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs sm:text-sm text-slate-400">
                 <span>
                   High Score{' '}
                   <strong className="font-mono text-amber-400 tabular-nums">
-                    {progress.highScore}
+                    {progress.highScore.toLocaleString()}
                   </strong>
                 </span>
-                <span aria-hidden="true">·</span>
+                <span aria-hidden="true" className="text-slate-600">
+                  ·
+                </span>
                 <span>{getTotalLevels()} Handcrafted Levels</span>
+                {savedSession && (
+                  <>
+                    <span aria-hidden="true" className="text-slate-600">
+                      ·
+                    </span>
+                    <span className="text-emerald-300 font-medium tabular-nums">
+                      Saved: Lv.{savedSession.levelId} ({savedSession.moves}{' '}
+                      moves · {formatDuration(savedSession.elapsedSeconds)})
+                    </span>
+                  </>
+                )}
               </div>
 
-              <div className="mt-6 flex flex-wrap items-center gap-3">
+              <div className="mt-6 w-full flex flex-wrap items-center gap-2.5 sm:gap-3">
+                {savedSession && (
+                  <button
+                    type="button"
+                    onClick={handleResumeSavedSession}
+                    className="h-12 px-5 sm:px-6 inline-flex items-center justify-center gap-2.5 rounded-xl text-sm sm:text-base font-bold bg-gradient-to-b from-emerald-400 to-emerald-500 text-slate-950 hover:from-emerald-300 hover:to-emerald-400 transition-all duration-150 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer shadow-[0_10px_28px_-6px_rgba(16,185,129,0.45),inset_0_1px_0_rgba(255,255,255,0.4)] focus-visible:outline-2 focus-visible:outline-white"
+                  >
+                    <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-slate-950" />
+                    <span>Continue Level {savedSession.levelId}</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => startLevel(1)}
-                  className="h-12 px-6 inline-flex items-center gap-2.5 rounded-xl text-base font-bold bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-lg focus-visible:outline-2 focus-visible:outline-white"
+                  className={
+                    savedSession
+                      ? 'h-12 px-5 inline-flex items-center justify-center gap-2 rounded-xl text-sm font-bold bg-gradient-to-b from-amber-400 to-amber-500 text-slate-950 hover:from-amber-300 hover:to-amber-400 transition-all duration-150 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer shadow-[0_10px_28px_-6px_rgba(245,158,11,0.4),inset_0_1px_0_rgba(255,255,255,0.4)] focus-visible:outline-2 focus-visible:outline-white'
+                      : 'h-12 px-6 inline-flex items-center justify-center gap-2.5 rounded-xl text-base font-bold bg-gradient-to-b from-amber-400 to-amber-500 text-slate-950 hover:from-amber-300 hover:to-amber-400 transition-all duration-150 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer shadow-[0_10px_28px_-6px_rgba(245,158,11,0.45),inset_0_1px_0_rgba(255,255,255,0.4)] focus-visible:outline-2 focus-visible:outline-white'
+                  }
                 >
-                  <Play className="w-5 h-5 fill-slate-950" />
-                  <span>Start Game</span>
+                  <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-slate-950" />
+                  <span>{savedSession ? 'New Game' : 'Start Game'}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleOpenLevelSelect}
-                  className="h-12 px-5 inline-flex items-center gap-2 rounded-xl text-sm font-semibold bg-slate-800 text-slate-100 border border-slate-600/80 hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
+                  className="h-12 px-4 sm:px-5 inline-flex items-center justify-center gap-2 rounded-xl text-sm font-semibold bg-slate-800/95 text-slate-100 border border-slate-600/80 hover:bg-slate-700/95 hover:border-slate-500 transition-all duration-150 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer shadow-[0_6px_18px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.06)] focus-visible:outline-2 focus-visible:outline-amber-400"
                 >
-                  <Grid2X2 className="w-4 h-4" />
+                  <Grid2X2 className="w-4 h-4 text-sky-400" />
                   <span>Select Level</span>
                 </button>
 
@@ -480,7 +570,7 @@ export default function App() {
                   aria-label={
                     progress.soundEnabled ? 'Mute Sound' : 'Unmute Sound'
                   }
-                  className="h-12 w-12 inline-flex items-center justify-center rounded-xl bg-slate-800 text-slate-100 border border-slate-600/80 hover:bg-slate-700 transition-colors shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
+                  className="h-12 w-12 inline-flex items-center justify-center rounded-xl bg-slate-800/95 text-slate-100 border border-slate-600/80 hover:bg-slate-700/95 hover:border-slate-500 transition-all duration-150 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] shrink-0 cursor-pointer shadow-[0_6px_18px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.06)] focus-visible:outline-2 focus-visible:outline-amber-400"
                 >
                   {progress.soundEnabled ? (
                     <Volume2 className="w-5 h-5 text-emerald-400" />
@@ -492,7 +582,7 @@ export default function App() {
 
               <PlayerStatsSection
                 progress={progress}
-                className="w-full mt-6"
+                className="w-full mt-5 sm:mt-6"
               />
 
               <p className="mt-4 text-xs sm:text-sm text-slate-400 font-medium">
@@ -505,7 +595,7 @@ export default function App() {
 
       {/* Subtle Bottom Contextual Hint & Control Strip during Active Play */}
       {screen === 'PLAYING' && (
-        <div className="shrink-0 bg-[#151F2E] border-t border-slate-800/90 px-4 sm:px-6 py-2 flex items-center justify-between gap-3">
+        <div className="shrink-0 bg-[#131C2B]/95 border-t border-slate-800/90 px-3 sm:px-6 py-2 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             {hud.selectedCrateId !== null && (
               <div className="flex items-center gap-2 shrink-0">
@@ -515,7 +605,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleDeselect}
-                  className="h-7 px-2.5 inline-flex items-center gap-1 rounded-md text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-600/80 hover:bg-slate-700 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
+                  className="h-7 px-2.5 inline-flex items-center gap-1 rounded-md text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-600/80 hover:bg-slate-700 hover:text-white transition-all duration-150 active:scale-95 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
                 >
                   <X className="w-3.5 h-3.5" />
                   <span>Deselect</span>

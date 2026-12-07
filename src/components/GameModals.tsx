@@ -36,12 +36,12 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onToggleSound,
 }) => {
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0D1420]/85 p-4 animate-backdrop-in">
-      <div className="w-full max-w-md bg-[#1A2536] border border-slate-700 rounded-2xl p-6 sm:p-7 shadow-2xl animate-modal-in">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#090E18]/88 backdrop-blur-sm p-4 animate-backdrop-in">
+      <div className="w-full max-w-md bg-[#151F31] border border-slate-700/85 rounded-2xl p-6 sm:p-7 shadow-[0_24px_64px_rgba(0,0,0,0.78),inset_0_1px_0_rgba(255,255,255,0.05)] animate-modal-in">
         <div className="text-xs text-slate-400">
           Level {hud.levelId} · {hud.levelTitle}
         </div>
-        <h2 className="font-display text-2xl font-bold text-white mt-1">
+        <h2 className="font-display text-2xl font-bold text-white tracking-tight mt-1">
           Game Paused
         </h2>
 
@@ -70,7 +70,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           <button
             type="button"
             onClick={onResume}
-            className="h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-bold bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap cursor-pointer"
+            className="h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-bold bg-gradient-to-b from-amber-400 to-amber-500 text-slate-950 hover:from-amber-300 hover:to-amber-400 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] transition-all duration-150 whitespace-nowrap cursor-pointer shadow-[0_8px_20px_-6px_rgba(245,158,11,0.45),inset_0_1px_0_rgba(255,255,255,0.35)]"
           >
             <Play className="w-4 h-4 fill-slate-950" />
             <span>Resume Game</span>
@@ -79,7 +79,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           <button
             type="button"
             onClick={onRestart}
-            className="h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold bg-slate-800 text-slate-100 border border-slate-700 hover:bg-slate-700 transition-colors whitespace-nowrap cursor-pointer"
+            className="h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold bg-slate-800/95 text-slate-100 border border-slate-700 hover:bg-slate-700 hover:border-slate-500 active:scale-[0.98] transition-all duration-150 whitespace-nowrap cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
             <span>Restart Level</span>
@@ -88,7 +88,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           <button
             type="button"
             onClick={onToggleSound}
-            className="h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold bg-slate-800 text-slate-100 border border-slate-700 hover:bg-slate-700 transition-colors whitespace-nowrap cursor-pointer"
+            className="h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold bg-slate-800/95 text-slate-100 border border-slate-700 hover:bg-slate-700 hover:border-slate-500 active:scale-[0.98] transition-all duration-150 whitespace-nowrap cursor-pointer"
           >
             {soundEnabled ? (
               <>
@@ -107,7 +107,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             <button
               type="button"
               onClick={onLevelSelect}
-              className="h-10 px-3 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium bg-transparent text-slate-300 border border-slate-700/70 hover:text-white hover:bg-slate-800/70 transition-colors whitespace-nowrap cursor-pointer"
+              className="h-10 px-3 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium bg-transparent text-slate-300 border border-slate-700/70 hover:text-white hover:bg-slate-800/75 hover:border-slate-500 active:scale-[0.98] transition-all duration-150 whitespace-nowrap cursor-pointer"
             >
               <Grid2X2 className="w-4 h-4" />
               <span>Levels</span>
@@ -116,7 +116,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             <button
               type="button"
               onClick={onTitle}
-              className="h-10 px-3 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium bg-transparent text-slate-300 border border-slate-700/70 hover:text-white hover:bg-slate-800/70 transition-colors whitespace-nowrap cursor-pointer"
+              className="h-10 px-3 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium bg-transparent text-slate-300 border border-slate-700/70 hover:text-white hover:bg-slate-800/75 hover:border-slate-500 active:scale-[0.98] transition-all duration-150 whitespace-nowrap cursor-pointer"
             >
               <Home className="w-4 h-4" />
               <span>Main Menu</span>
@@ -146,9 +146,9 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
   onTitle,
 }) => {
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0D1420]/85 p-4 overflow-y-auto animate-backdrop-in">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#090E18]/88 backdrop-blur-sm p-4 overflow-y-auto animate-backdrop-in">
       <div
-        className={`w-full max-w-md bg-[#1A2536] border rounded-2xl p-6 sm:p-7 shadow-2xl my-auto animate-modal-in ${
+        className={`w-full max-w-md bg-[#151F31] border rounded-2xl p-6 sm:p-7 shadow-[0_24px_64px_rgba(0,0,0,0.78),inset_0_1px_0_rgba(255,255,255,0.05)] my-auto animate-modal-in ${
           summary.isExpertLevel
             ? 'border-amber-400/70'
             : 'border-emerald-500/50'
@@ -261,7 +261,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
             <button
               type="button"
               onClick={onNextLevel}
-              className="h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-bold bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-colors whitespace-nowrap cursor-pointer"
+              className="h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-bold bg-gradient-to-b from-emerald-400 to-emerald-500 text-slate-950 hover:from-emerald-300 hover:to-emerald-400 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] transition-all duration-150 whitespace-nowrap cursor-pointer shadow-[0_8px_20px_-6px_rgba(16,185,129,0.45),inset_0_1px_0_rgba(255,255,255,0.35)]"
             >
               <span>Next Level</span>
               <ArrowRight className="w-4 h-4" />
@@ -271,10 +271,10 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
           <button
             type="button"
             onClick={onReplay}
-            className={`h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-bold transition-colors whitespace-nowrap cursor-pointer ${
+            className={`h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-bold active:scale-[0.98] transition-all duration-150 whitespace-nowrap cursor-pointer ${
               summary.hasNextLevel
-                ? 'bg-slate-800 text-slate-100 border border-slate-700 hover:bg-slate-700 font-semibold'
-                : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                ? 'bg-slate-800/95 text-slate-100 border border-slate-700 hover:bg-slate-700 hover:border-slate-500 font-semibold'
+                : 'bg-gradient-to-b from-amber-400 to-amber-500 text-slate-950 hover:from-amber-300 hover:to-amber-400 hover:-translate-y-0.5 shadow-[0_8px_20px_-6px_rgba(245,158,11,0.45),inset_0_1px_0_rgba(255,255,255,0.35)]'
             }`}
           >
             <RotateCcw className="w-4 h-4" />
@@ -285,7 +285,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
             <button
               type="button"
               onClick={onLevelSelect}
-              className="h-10 px-3 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium bg-transparent text-slate-300 border border-slate-700/70 hover:text-white hover:bg-slate-800/70 transition-colors whitespace-nowrap cursor-pointer"
+              className="h-10 px-3 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium bg-transparent text-slate-300 border border-slate-700/70 hover:text-white hover:bg-slate-800/75 hover:border-slate-500 active:scale-[0.98] transition-all duration-150 whitespace-nowrap cursor-pointer"
             >
               <Grid2X2 className="w-4 h-4" />
               <span>Levels</span>
@@ -293,7 +293,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
             <button
               type="button"
               onClick={onTitle}
-              className="h-10 px-3 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium bg-transparent text-slate-300 border border-slate-700/70 hover:text-white hover:bg-slate-800/70 transition-colors whitespace-nowrap cursor-pointer"
+              className="h-10 px-3 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium bg-transparent text-slate-300 border border-slate-700/70 hover:text-white hover:bg-slate-800/75 hover:border-slate-500 active:scale-[0.98] transition-all duration-150 whitespace-nowrap cursor-pointer"
             >
               <Home className="w-4 h-4" />
               <span>Main Menu</span>
@@ -321,8 +321,8 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   onTitle,
 }) => {
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0D1420]/85 p-4 animate-backdrop-in">
-      <div className="w-full max-w-md bg-[#1A2536] border border-rose-500/50 rounded-2xl p-6 sm:p-7 shadow-2xl animate-modal-in">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#090E18]/88 backdrop-blur-sm p-4 animate-backdrop-in">
+      <div className="w-full max-w-md bg-[#151F31] border border-rose-500/50 rounded-2xl p-6 sm:p-7 shadow-[0_24px_64px_rgba(0,0,0,0.78),inset_0_1px_0_rgba(255,255,255,0.05)] animate-modal-in">
         <div className="flex items-center gap-3">
           <div className="w-12 h-12 rounded-xl bg-rose-500/15 border border-rose-500/40 flex items-center justify-center shrink-0">
             <ShieldAlert className="w-6 h-6 text-rose-400" />
@@ -331,7 +331,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             <div className="text-xs text-rose-400 font-semibold">
               Level {hud.levelId} · Out of Hearts
             </div>
-            <h2 className="font-display text-2xl font-bold text-white">
+            <h2 className="font-display text-2xl font-bold text-white tracking-tight">
               Game Over
             </h2>
           </div>
@@ -364,7 +364,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           <button
             type="button"
             onClick={onRetry}
-            className="h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-bold bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap cursor-pointer"
+            className="h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-bold bg-gradient-to-b from-amber-400 to-amber-500 text-slate-950 hover:from-amber-300 hover:to-amber-400 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] transition-all duration-150 whitespace-nowrap cursor-pointer shadow-[0_8px_20px_-6px_rgba(245,158,11,0.45),inset_0_1px_0_rgba(255,255,255,0.35)]"
           >
             <RotateCcw className="w-4 h-4" />
             <span>Retry Level</span>
@@ -374,7 +374,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             <button
               type="button"
               onClick={onLevelSelect}
-              className="h-10 px-3 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold bg-slate-800 text-slate-100 border border-slate-700 hover:bg-slate-700 transition-colors whitespace-nowrap cursor-pointer"
+              className="h-10 px-3 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-semibold bg-slate-800/95 text-slate-100 border border-slate-700 hover:bg-slate-700 hover:border-slate-500 active:scale-[0.98] transition-all duration-150 whitespace-nowrap cursor-pointer"
             >
               <Grid2X2 className="w-4 h-4" />
               <span>Levels</span>
@@ -382,7 +382,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
             <button
               type="button"
               onClick={onTitle}
-              className="h-10 px-3 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium bg-transparent text-slate-300 border border-slate-700/70 hover:text-white hover:bg-slate-800/70 transition-colors whitespace-nowrap cursor-pointer"
+              className="h-10 px-3 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium bg-transparent text-slate-300 border border-slate-700/70 hover:text-white hover:bg-slate-800/75 hover:border-slate-500 active:scale-[0.98] transition-all duration-150 whitespace-nowrap cursor-pointer"
             >
               <Home className="w-4 h-4" />
               <span>Main Menu</span>

@@ -1,10 +1,40 @@
 import { GAME_CONFIG } from './config';
+import { getHintLimitForDifficulty } from './hints';
 import { getNextLevelId, LEVELS } from './levels';
+import { validateBoardStateConsistency } from './moveValidator';
+import { isLevelCompleted, validateLevelRules } from './rules';
 import {
+  Direction,
+  LevelConfig,
   LevelRecord,
+  MoveSnapshot,
   PlayerProgress,
   PlayerStatsSummary,
+  SavedLevelSession,
 } from './types';
+
+const VALID_DIRECTIONS: ReadonlySet<string> = new Set([
+  'UP',
+  'DOWN',
+  'LEFT',
+  'RIGHT',
+]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function toSafeNonNegInt(value: unknown, fallback = 0): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(0, Math.floor(value));
+}
+
+function toSafeOptionalNonNegInt(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    return null;
+  }
+  return Math.floor(value);
+}
 
 function createEmptyLevelRecord(): LevelRecord {
   return {
@@ -13,6 +43,18 @@ function createEmptyLevelRecord(): LevelRecord {
     bestMoves: null,
     bestTimeSeconds: null,
     bestStars: 0,
+  };
+}
+
+function sanitizeLevelRecord(raw: unknown): LevelRecord {
+  if (!isPlainObject(raw)) return createEmptyLevelRecord();
+  const bestStarsRaw = toSafeNonNegInt(raw.bestStars, 0);
+  return {
+    completed: raw.completed === true,
+    bestScore: toSafeNonNegInt(raw.bestScore, 0),
+    bestMoves: toSafeOptionalNonNegInt(raw.bestMoves),
+    bestTimeSeconds: toSafeOptionalNonNegInt(raw.bestTimeSeconds),
+    bestStars: Math.min(3, bestStarsRaw),
   };
 }
 
@@ -26,21 +68,169 @@ function buildDefaultLevels(): Record<number, LevelRecord> {
 
 function buildDefaultUnlocks(
   levels: Record<number, LevelRecord>,
-  savedUnlocks?: Record<number, boolean>
+  savedUnlocks?: Record<string, unknown>
 ): Record<number, boolean> {
   const unlocks: Record<number, boolean> = {};
   for (const lvl of LEVELS) {
     if (lvl.id <= 2) {
       unlocks[lvl.id] = true;
     } else {
+      const savedFlag = savedUnlocks?.[String(lvl.id)] === true;
       unlocks[lvl.id] = Boolean(
-        savedUnlocks?.[lvl.id] ||
+        savedFlag ||
           levels[lvl.id - 1]?.completed ||
           levels[lvl.id]?.completed
       );
     }
   }
   return unlocks;
+}
+
+/**
+ * Validates and sanitizes an in-progress level session before restoring it.
+ * Rejects corrupted, incomplete, already-finished, or rule-violating states.
+ */
+export function sanitizeSavedSession(
+  raw: unknown,
+  unlockedLevels: Record<number, boolean>
+): SavedLevelSession | null {
+  if (!isPlainObject(raw)) return null;
+
+  const levelId = toSafeNonNegInt(raw.levelId, 0);
+  if (levelId < 1 || !unlockedLevels[levelId]) return null;
+
+  if (!isPlainObject(raw.levelConfig)) return null;
+  const levelConfig = raw.levelConfig as unknown as LevelConfig;
+  if (levelConfig.id !== levelId) return null;
+
+  try {
+    const levelCheck = validateLevelRules(levelConfig);
+    if (!levelCheck.valid) return null;
+  } catch {
+    return null;
+  }
+
+  if (!isPlainObject(raw.player)) return null;
+  const px = toSafeOptionalNonNegInt(raw.player.x);
+  const py = toSafeOptionalNonNegInt(raw.player.y);
+  const facing =
+    typeof raw.player.facing === 'string' && VALID_DIRECTIONS.has(raw.player.facing)
+      ? (raw.player.facing as Direction)
+      : 'RIGHT';
+  if (px === null || py === null) return null;
+
+  if (!Array.isArray(raw.crates) || raw.crates.length !== levelConfig.crates.length) {
+    return null;
+  }
+  const crates: Array<{ id: number; x: number; y: number }> = [];
+  const expectedIds = new Set(levelConfig.crates.map((c) => c.id));
+  const seenIds = new Set<number>();
+
+  for (const c of raw.crates) {
+    if (!isPlainObject(c)) return null;
+    const id = toSafeNonNegInt(c.id, 0);
+    const x = toSafeOptionalNonNegInt(c.x);
+    const y = toSafeOptionalNonNegInt(c.y);
+    if (
+      !expectedIds.has(id) ||
+      seenIds.has(id) ||
+      x === null ||
+      y === null
+    ) {
+      return null;
+    }
+    seenIds.add(id);
+    crates.push({ id, x, y });
+  }
+
+  // Validate against open gates so a crate/player on a walkable gate tile is accepted cleanly
+  const openGates = levelConfig.gates.map((g) => ({
+    x: g.x,
+    y: g.y,
+    isOpen: true,
+  }));
+  const boardCheck = validateBoardStateConsistency(
+    levelConfig,
+    { x: px, y: py },
+    crates,
+    openGates
+  );
+  if (!boardCheck.consistent) return null;
+
+  // Do not restore a session that is already completed or out of hearts
+  if (isLevelCompleted(levelConfig, crates)) return null;
+
+  const hearts = toSafeNonNegInt(raw.hearts, levelConfig.maxHearts);
+  if (hearts <= 0 || hearts > levelConfig.maxHearts) return null;
+
+  const moves = toSafeNonNegInt(raw.moves, 0);
+  const elapsedSeconds =
+    typeof raw.elapsedSeconds === 'number' &&
+    Number.isFinite(raw.elapsedSeconds) &&
+    raw.elapsedSeconds >= 0
+      ? raw.elapsedSeconds
+      : 0;
+
+  const maxHints = getHintLimitForDifficulty(levelConfig.difficulty);
+  const hintsRemaining = Math.min(
+    maxHints,
+    toSafeNonNegInt(raw.hintsRemaining, maxHints)
+  );
+
+  // Sanitize undo history safely (drop malformed entries instead of crashing)
+  const history: MoveSnapshot[] = [];
+  if (Array.isArray(raw.history)) {
+    for (const entry of raw.history.slice(-GAME_CONFIG.maxUndoHistory)) {
+      if (!isPlainObject(entry) || !isPlainObject(entry.player) || !Array.isArray(entry.crates)) {
+        continue;
+      }
+      const hx = toSafeOptionalNonNegInt(entry.player.x);
+      const hy = toSafeOptionalNonNegInt(entry.player.y);
+      const hFacing =
+        typeof entry.facing === 'string' && VALID_DIRECTIONS.has(entry.facing)
+          ? (entry.facing as Direction)
+          : 'RIGHT';
+      if (hx === null || hy === null) continue;
+
+      const hCrates: Array<{ id: number; x: number; y: number }> = [];
+      let validHistoryCrates = entry.crates.length === levelConfig.crates.length;
+      for (const hc of entry.crates) {
+        if (!isPlainObject(hc)) {
+          validHistoryCrates = false;
+          break;
+        }
+        const hcid = toSafeNonNegInt(hc.id, 0);
+        const hcx = toSafeOptionalNonNegInt(hc.x);
+        const hcy = toSafeOptionalNonNegInt(hc.y);
+        if (!expectedIds.has(hcid) || hcx === null || hcy === null) {
+          validHistoryCrates = false;
+          break;
+        }
+        hCrates.push({ id: hcid, x: hcx, y: hcy });
+      }
+      if (!validHistoryCrates) continue;
+
+      history.push({
+        player: { x: hx, y: hy },
+        facing: hFacing,
+        crates: hCrates,
+        moves: toSafeNonNegInt(entry.moves, 0),
+      });
+    }
+  }
+
+  return {
+    levelId,
+    levelConfig,
+    player: { x: px, y: py, facing },
+    crates,
+    moves,
+    hearts,
+    elapsedSeconds,
+    hintsRemaining,
+    history,
+    savedAt: toSafeNonNegInt(raw.savedAt, Date.now()),
+  };
 }
 
 export function createDefaultProgress(): PlayerProgress {
@@ -51,8 +241,76 @@ export function createDefaultProgress(): PlayerProgress {
     totalScore: 0,
     bestScore: 0,
     soundEnabled: true,
+    lastPlayedLevelId: 1,
     levels,
     unlockedLevels: buildDefaultUnlocks(levels),
+    activeSession: null,
+  };
+}
+
+/**
+ * Safely validates and normalizes any parsed localStorage JSON payload,
+ * recovering clean defaults for missing or corrupted fields.
+ */
+export function sanitizeLoadedProgress(raw: unknown): PlayerProgress {
+  const defaults = createDefaultProgress();
+  if (!isPlainObject(raw)) return defaults;
+
+  const mergedLevels: Record<number, LevelRecord> = { ...defaults.levels };
+  if (isPlainObject(raw.levels)) {
+    for (const [idStr, rec] of Object.entries(raw.levels)) {
+      const id = Number(idStr);
+      if (Number.isInteger(id) && id > 0) {
+        mergedLevels[id] = sanitizeLevelRecord(rec);
+      }
+    }
+  }
+
+  const unlockedLevels = buildDefaultUnlocks(
+    mergedLevels,
+    isPlainObject(raw.unlockedLevels) ? raw.unlockedLevels : undefined
+  );
+
+  const legacyCompletedCount = Object.values(mergedLevels).filter(
+    (rec) => rec.completed
+  ).length;
+  const legacyTotalBest = Object.values(mergedLevels).reduce(
+    (sum, rec) => sum + rec.bestScore,
+    0
+  );
+  const legacyMaxSingle = Object.values(mergedLevels).reduce(
+    (max, rec) => Math.max(max, rec.bestScore),
+    0
+  );
+
+  const parsedHigh = toSafeNonNegInt(raw.highScore, 0);
+  const parsedCompletedGames =
+    typeof raw.completedGames === 'number' && Number.isFinite(raw.completedGames)
+      ? Math.max(legacyCompletedCount, Math.floor(raw.completedGames))
+      : legacyCompletedCount;
+  const parsedTotalScore =
+    typeof raw.totalScore === 'number' && Number.isFinite(raw.totalScore)
+      ? Math.max(0, Math.floor(raw.totalScore))
+      : Math.max(parsedHigh, legacyTotalBest);
+  const parsedBestScore =
+    typeof raw.bestScore === 'number' && Number.isFinite(raw.bestScore)
+      ? Math.max(legacyMaxSingle, Math.floor(raw.bestScore))
+      : legacyMaxSingle;
+
+  const rawLastLevel = toSafeNonNegInt(raw.lastPlayedLevelId, 1);
+  const lastPlayedLevelId = unlockedLevels[rawLastLevel] ? rawLastLevel : 1;
+
+  return {
+    highScore: Math.max(parsedHigh, legacyTotalBest),
+    completedGames: parsedCompletedGames,
+    totalScore: Math.max(parsedTotalScore, parsedBestScore),
+    bestScore: parsedBestScore,
+    soundEnabled:
+      typeof raw.soundEnabled === 'boolean' ? raw.soundEnabled : true,
+    lastPlayedLevelId,
+    levels: mergedLevels,
+    unlockedLevels,
+    activeSession: sanitizeSavedSession(raw.activeSession, unlockedLevels),
   };
 }
 
@@ -90,57 +348,13 @@ export function getPlayerStats(progress: PlayerProgress): PlayerStatsSummary {
 export function loadProgress(): PlayerProgress {
   const defaults = createDefaultProgress();
   try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return defaults;
+    }
     const raw = window.localStorage.getItem(GAME_CONFIG.storageKey);
     if (!raw) return defaults;
-    const parsed = JSON.parse(raw) as Partial<PlayerProgress>;
-    const mergedLevels: Record<number, LevelRecord> = { ...defaults.levels };
-
-    if (parsed.levels) {
-      for (const [idStr, rec] of Object.entries(parsed.levels)) {
-        const id = Number(idStr);
-        if (!Number.isNaN(id)) {
-          mergedLevels[id] = {
-            ...createEmptyLevelRecord(),
-            ...(rec ?? {}),
-          };
-        }
-      }
-    }
-
-    const legacyCompletedCount = Object.values(mergedLevels).filter(
-      (rec) => rec.completed
-    ).length;
-    const legacyTotalBest = Object.values(mergedLevels).reduce(
-      (sum, rec) => sum + (rec.bestScore || 0),
-      0
-    );
-    const legacyMaxSingle = Object.values(mergedLevels).reduce(
-      (max, rec) => Math.max(max, rec.bestScore || 0),
-      0
-    );
-
-    const parsedHigh =
-      typeof parsed.highScore === 'number' ? parsed.highScore : 0;
-
-    return {
-      highScore: Math.max(parsedHigh, legacyTotalBest),
-      completedGames:
-        typeof parsed.completedGames === 'number'
-          ? Math.max(0, parsed.completedGames)
-          : legacyCompletedCount,
-      totalScore:
-        typeof parsed.totalScore === 'number'
-          ? Math.max(0, parsed.totalScore)
-          : Math.max(parsedHigh, legacyTotalBest),
-      bestScore:
-        typeof parsed.bestScore === 'number'
-          ? Math.max(parsed.bestScore, legacyMaxSingle)
-          : legacyMaxSingle,
-      soundEnabled:
-        typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true,
-      levels: mergedLevels,
-      unlockedLevels: buildDefaultUnlocks(mergedLevels, parsed.unlockedLevels),
-    };
+    const parsed: unknown = JSON.parse(raw);
+    return sanitizeLoadedProgress(parsed);
   } catch {
     return defaults;
   }
@@ -148,10 +362,27 @@ export function loadProgress(): PlayerProgress {
 
 export function saveProgress(progress: PlayerProgress): void {
   try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
     window.localStorage.setItem(GAME_CONFIG.storageKey, JSON.stringify(progress));
   } catch {
     // Ignore storage quota / privacy mode errors
   }
+}
+
+export function saveActiveSession(
+  current: PlayerProgress,
+  session: SavedLevelSession | null
+): PlayerProgress {
+  const unlocks =
+    current.unlockedLevels ?? buildDefaultUnlocks(current.levels);
+  const safeSession = session ? sanitizeSavedSession(session, unlocks) : null;
+  const next: PlayerProgress = {
+    ...current,
+    lastPlayedLevelId: safeSession?.levelId ?? current.lastPlayedLevelId ?? 1,
+    activeSession: safeSession,
+  };
+  saveProgress(next);
+  return next;
 }
 
 export function recordLevelVictory(
@@ -163,21 +394,25 @@ export function recordLevelVictory(
   stars = 1
 ): { next: PlayerProgress; isNewBest: boolean } {
   const prevLevel = current.levels[levelId] ?? createEmptyLevelRecord();
+  const safeScore = toSafeNonNegInt(score, 0);
+  const safeMoves = toSafeNonNegInt(moves, 0);
+  const safeSeconds = toSafeNonNegInt(elapsedSeconds, 0);
+  const safeStars = Math.min(3, Math.max(1, toSafeNonNegInt(stars, 1)));
 
-  const isNewBest = score > prevLevel.bestScore;
+  const isNewBest = safeScore > prevLevel.bestScore;
 
   const updatedLevel: LevelRecord = {
     completed: true,
-    bestScore: Math.max(prevLevel.bestScore, score),
+    bestScore: Math.max(prevLevel.bestScore, safeScore),
     bestMoves:
       prevLevel.bestMoves === null
-        ? moves
-        : Math.min(prevLevel.bestMoves, moves),
+        ? safeMoves
+        : Math.min(prevLevel.bestMoves, safeMoves),
     bestTimeSeconds:
       prevLevel.bestTimeSeconds === null
-        ? elapsedSeconds
-        : Math.min(prevLevel.bestTimeSeconds, elapsedSeconds),
-    bestStars: Math.max(prevLevel.bestStars ?? 0, stars),
+        ? safeSeconds
+        : Math.min(prevLevel.bestTimeSeconds, safeSeconds),
+    bestStars: Math.max(prevLevel.bestStars ?? 0, safeStars),
   };
 
   const nextLevels = {
@@ -196,7 +431,6 @@ export function recordLevelVictory(
     (sum, rec) => sum + (rec.bestScore || 0),
     0
   );
-  const safeScore = Math.max(0, Math.round(score));
 
   const next: PlayerProgress = {
     ...current,
@@ -204,8 +438,10 @@ export function recordLevelVictory(
     completedGames: (current.completedGames ?? 0) + 1,
     totalScore: (current.totalScore ?? 0) + safeScore,
     bestScore: Math.max(current.bestScore ?? 0, safeScore),
+    lastPlayedLevelId: levelId,
     levels: nextLevels,
     unlockedLevels: nextUnlocks,
+    activeSession: null,
   };
 
   saveProgress(next);

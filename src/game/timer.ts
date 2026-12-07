@@ -28,6 +28,17 @@ export class GameTimer {
   }
 
   /**
+   * Restores and starts the timer from a previously saved elapsed time.
+   */
+  public startFrom(seconds: number): void {
+    const safe =
+      Number.isFinite(seconds) && seconds > 0 ? Math.max(0, seconds) : 0;
+    this.status = 'RUNNING';
+    this.elapsedSeconds = safe;
+    this.wholeSeconds = Math.floor(safe);
+  }
+
+  /**
    * Pauses the timer without losing accumulated elapsed playing time.
    */
   public pause(): boolean {

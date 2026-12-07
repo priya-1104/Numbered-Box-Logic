@@ -44,7 +44,7 @@ export const HudBar: React.FC<HudBarProps> = ({
   onToggleSound,
 }) => {
   return (
-    <header className="w-full shrink-0 bg-[#182232] border-b border-slate-700/80 px-3 sm:px-5 lg:px-6 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 z-20">
+    <header className="w-full shrink-0 bg-[#131C2B]/95 backdrop-blur-md border-b border-slate-700/75 px-3 sm:px-5 lg:px-6 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 z-20 shadow-[0_6px_24px_rgba(0,0,0,0.4)]">
       {/* Zone 1: Game Title & Level Display */}
       <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
         <button
@@ -52,7 +52,7 @@ export const HudBar: React.FC<HudBarProps> = ({
           onClick={onTitle}
           title="Return to Main Title"
           aria-label="Numbered Box Logic — Return to Main Title"
-          className="inline-flex items-center gap-2 rounded-lg py-0.5 pr-1 hover:opacity-90 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400 shrink-0"
+          className="inline-flex items-center gap-2 rounded-lg py-0.5 pr-1 hover:opacity-90 active:scale-95 transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400 shrink-0"
         >
           <Logo iconOnly />
           <span className="hidden xl:inline font-display text-base font-bold tracking-tight text-white whitespace-nowrap">
@@ -180,9 +180,9 @@ export const HudBar: React.FC<HudBarProps> = ({
           onClick={onLevelSelect}
           title="Select Level"
           aria-label="Select Level"
-          className="h-9 sm:h-10 px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-lg text-xs sm:text-sm font-medium bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
+          className="h-9 sm:h-10 px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-lg text-xs sm:text-sm font-medium bg-slate-800/95 text-slate-200 border border-slate-700 hover:bg-slate-700 hover:border-slate-500 active:scale-95 transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
         >
-          <Grid2X2 className="w-4 h-4" />
+          <Grid2X2 className="w-4 h-4 text-sky-400" />
           <span className="hidden lg:inline">Levels</span>
         </button>
 
@@ -192,10 +192,10 @@ export const HudBar: React.FC<HudBarProps> = ({
           disabled={hud.hintsRemaining <= 0 && !hud.hasActiveHint}
           title={`Show Next Move Hint (H) — ${hud.hintsRemaining} of ${hud.maxHints} left`}
           aria-label={`Hint, ${hud.hintsRemaining} of ${hud.maxHints} remaining`}
-          className={`h-9 sm:h-10 px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-lg text-xs sm:text-sm font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400 disabled:opacity-40 disabled:pointer-events-none ${
+          className={`h-9 sm:h-10 px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-lg text-xs sm:text-sm font-medium border active:scale-95 transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400 disabled:opacity-40 disabled:pointer-events-none ${
             hud.hasActiveHint
               ? 'bg-amber-500/20 text-amber-300 border-amber-400/60 hover:bg-amber-500/30'
-              : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+              : 'bg-slate-800/95 text-slate-200 border-slate-700 hover:bg-slate-700 hover:border-slate-500'
           }`}
         >
           <Lightbulb className="w-4 h-4 text-amber-400" />
@@ -211,7 +211,7 @@ export const HudBar: React.FC<HudBarProps> = ({
           disabled={!hud.canUndo}
           title="Undo Move (Z)"
           aria-label="Undo Move"
-          className="h-9 sm:h-10 px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-lg text-xs sm:text-sm font-medium bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
+          className="h-9 sm:h-10 px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-lg text-xs sm:text-sm font-medium bg-slate-800/95 text-slate-200 border border-slate-700 hover:bg-slate-700 hover:border-slate-500 disabled:opacity-40 disabled:pointer-events-none active:scale-95 transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
         >
           <Undo2 className="w-4 h-4" />
           <span className="hidden md:inline">Undo</span>
@@ -222,7 +222,7 @@ export const HudBar: React.FC<HudBarProps> = ({
           onClick={onRestart}
           title="Restart Level (R)"
           aria-label="Restart Level"
-          className="h-9 sm:h-10 px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-lg text-xs sm:text-sm font-medium bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
+          className="h-9 sm:h-10 px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-lg text-xs sm:text-sm font-medium bg-slate-800/95 text-slate-200 border border-slate-700 hover:bg-slate-700 hover:border-slate-500 active:scale-95 transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
         >
           <RotateCcw className="w-4 h-4" />
           <span className="hidden md:inline">Restart</span>
@@ -233,7 +233,7 @@ export const HudBar: React.FC<HudBarProps> = ({
           onClick={onToggleSound}
           title={soundEnabled ? 'Mute Sound (M)' : 'Enable Sound (M)'}
           aria-label={soundEnabled ? 'Mute Sound' : 'Enable Sound'}
-          className="h-9 sm:h-10 w-9 sm:w-10 inline-flex items-center justify-center rounded-lg bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 transition-colors shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
+          className="h-9 sm:h-10 w-9 sm:w-10 inline-flex items-center justify-center rounded-lg bg-slate-800/95 text-slate-200 border border-slate-700 hover:bg-slate-700 hover:border-slate-500 active:scale-95 transition-all duration-150 shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400"
         >
           {soundEnabled ? (
             <Volume2 className="w-4 h-4 text-emerald-400" />
@@ -247,7 +247,7 @@ export const HudBar: React.FC<HudBarProps> = ({
           onClick={onPause}
           title="Pause Game (Esc)"
           aria-label="Pause Game"
-          className="h-9 sm:h-10 px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-white"
+          className="h-9 sm:h-10 px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-lg text-xs sm:text-sm font-bold bg-gradient-to-b from-amber-400 to-amber-500 text-slate-950 hover:from-amber-300 hover:to-amber-400 active:scale-95 transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer shadow-[0_4px_14px_rgba(245,158,11,0.3),inset_0_1px_0_rgba(255,255,255,0.35)] focus-visible:outline-2 focus-visible:outline-white"
         >
           <Pause className="w-4 h-4" />
           <span className="hidden sm:inline">Pause</span>
