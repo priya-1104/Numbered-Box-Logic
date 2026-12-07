@@ -15,6 +15,7 @@ import {
   GridPos,
   LevelConfig,
   MoveSnapshot,
+  MovingObstacleState,
 } from './types';
 
 export interface StateConsistencyResult {
@@ -31,7 +32,8 @@ export function validateBoardStateConsistency(
   level: LevelConfig,
   playerPos: GridPos,
   crates: ReadonlyArray<Pick<CrateState, 'id' | 'x' | 'y'>>,
-  gates: ReadonlyArray<Pick<DynamicGateState, 'x' | 'y' | 'isOpen'>>
+  gates: ReadonlyArray<Pick<DynamicGateState, 'x' | 'y' | 'isOpen'>>,
+  movingObstacles: ReadonlyArray<Pick<MovingObstacleState, 'x' | 'y'>> = []
 ): StateConsistencyResult {
   const errors: string[] = [];
 
@@ -42,7 +44,7 @@ export function validateBoardStateConsistency(
     playerPos.y >= level.rows
   ) {
     errors.push(`Player out of bounds at (${playerPos.x},${playerPos.y}).`);
-  } else if (isCellBlocked(level, gates, playerPos.x, playerPos.y)) {
+  } else if (isCellBlocked(level, gates, playerPos.x, playerPos.y, movingObstacles)) {
     errors.push(
       `Player is on a blocked cell at (${playerPos.x},${playerPos.y}).`
     );
@@ -72,6 +74,12 @@ export function validateBoardStateConsistency(
     if (isStaticWallOrObstacle(level, crate.x, crate.y)) {
       errors.push(
         `Crate ${crate.id} overlaps wall/obstacle at (${crate.x},${crate.y}).`
+      );
+    }
+
+    if (movingObstacles.some((m) => m.x === crate.x && m.y === crate.y)) {
+      errors.push(
+        `Crate ${crate.id} overlaps moving obstacle at (${crate.x},${crate.y}).`
       );
     }
 
@@ -151,6 +159,7 @@ export interface MoveValidationInput {
   playerPos: GridPos;
   crates: ReadonlyArray<Pick<CrateState, 'id' | 'x' | 'y'>>;
   gates: ReadonlyArray<Pick<DynamicGateState, 'x' | 'y' | 'isOpen'>>;
+  movingObstacles?: ReadonlyArray<Pick<MovingObstacleState, 'x' | 'y'>>;
   dir: Direction;
   isPlaying: boolean;
   isPaused: boolean;
@@ -176,6 +185,13 @@ function getBlockedFeedback(
           shouldFlash: true,
         };
       }
+      if (blockedBy === 'MOVING_OBSTACLE') {
+        return {
+          floatLabel: 'Sentinel!',
+          statusMessage: 'A moving sentinel blocks that box — wait for it to shift.',
+          shouldFlash: true,
+        };
+      }
       if (blockedBy === 'OBSTACLE') {
         return {
           floatLabel: 'Pillar!',
@@ -193,6 +209,13 @@ function getBlockedFeedback(
       return {
         floatLabel: 'Gate Closed!',
         statusMessage: 'Pneumatic gate is closed — wait for it to open.',
+        shouldFlash: true,
+      };
+
+    case 'MOVING_OBSTACLE':
+      return {
+        floatLabel: 'Sentinel!',
+        statusMessage: 'A moving sentinel guards that tile — time your move!',
         shouldFlash: true,
       };
 
@@ -230,7 +253,16 @@ function getBlockedFeedback(
 export function validateAndPlanMove(
   input: MoveValidationInput
 ): MoveValidationPlan {
-  const { level, playerPos, crates, gates, dir, isPlaying, isPaused } = input;
+  const {
+    level,
+    playerPos,
+    crates,
+    gates,
+    movingObstacles = [],
+    dir,
+    isPlaying,
+    isPaused,
+  } = input;
 
   if (!isPlaying) {
     return {
@@ -260,7 +292,8 @@ export function validateAndPlanMove(
     level,
     playerPos,
     crates,
-    gates
+    gates,
+    movingObstacles
   );
   if (!preCheck.consistent) {
     return {
@@ -274,7 +307,14 @@ export function validateAndPlanMove(
     };
   }
 
-  const evaluation = evaluateStep(level, playerPos, crates, gates, dir);
+  const evaluation = evaluateStep(
+    level,
+    playerPos,
+    crates,
+    gates,
+    dir,
+    movingObstacles
+  );
 
   if (evaluation.kind === 'BLOCKED') {
     const fb = getBlockedFeedback(evaluation.reason, evaluation.blockedBy);
@@ -295,7 +335,8 @@ export function validateAndPlanMove(
       level,
       evaluation.nextPlayer,
       nextCrates,
-      gates
+      gates,
+      movingObstacles
     );
     if (!postCheck.consistent) {
       return {
@@ -335,7 +376,8 @@ export function validateAndPlanMove(
     level,
     evaluation.nextPlayer,
     nextCrates,
-    simulatedGates
+    simulatedGates,
+    movingObstacles
   );
   if (!postCheck.consistent) {
     return {
@@ -407,7 +449,8 @@ export type UndoValidationResult =
 export function validateUndoSnapshot(
   level: LevelConfig,
   snap: MoveSnapshot,
-  gates: ReadonlyArray<Pick<DynamicGateState, 'x' | 'y' | 'isOpen'>>
+  gates: ReadonlyArray<Pick<DynamicGateState, 'x' | 'y' | 'isOpen'>>,
+  movingObstacles: ReadonlyArray<Pick<MovingObstacleState, 'x' | 'y'>> = []
 ): UndoValidationResult {
   const simulatedGates = gates.map((g) => ({
     x: g.x,
@@ -431,12 +474,13 @@ export function validateUndoSnapshot(
     level,
     snap.player,
     snap.crates,
-    simulatedGates
+    simulatedGates,
+    movingObstacles
   );
   if (!check.consistent) {
     return {
       valid: false,
-      statusMessage: 'Cannot undo into an invalid board state.',
+      statusMessage: 'Cannot undo into an invalid board state (obstacle in the way).',
       blockedAt: { ...snap.player },
     };
   }
@@ -462,9 +506,16 @@ export function validatePathDestination(
   playerPos: GridPos,
   targetCell: GridPos,
   crates: ReadonlyArray<Pick<CrateState, 'id' | 'x' | 'y'>>,
-  gates: ReadonlyArray<Pick<DynamicGateState, 'x' | 'y' | 'isOpen'>>
+  gates: ReadonlyArray<Pick<DynamicGateState, 'x' | 'y' | 'isOpen'>>,
+  movingObstacles: ReadonlyArray<Pick<MovingObstacleState, 'x' | 'y'>> = []
 ): PathValidationResult {
-  const blockCause = getTileBlockCause(level, gates, targetCell.x, targetCell.y);
+  const blockCause = getTileBlockCause(
+    level,
+    gates,
+    targetCell.x,
+    targetCell.y,
+    movingObstacles
+  );
   if (blockCause !== null) {
     if (blockCause === 'GATE_CLOSED') {
       return {
@@ -472,6 +523,14 @@ export function validatePathDestination(
         floatLabel: 'Gate Closed!',
         statusMessage: 'Wait for the pneumatic gate to open!',
         reason: 'GATE_CLOSED',
+      };
+    }
+    if (blockCause === 'MOVING_OBSTACLE') {
+      return {
+        valid: false,
+        floatLabel: 'Sentinel!',
+        statusMessage: 'A moving sentinel occupies that tile!',
+        reason: 'MOVING_OBSTACLE',
       };
     }
     return {
@@ -482,7 +541,14 @@ export function validatePathDestination(
     };
   }
 
-  const path = findPlayerPath(level, playerPos, targetCell, crates, gates);
+  const path = findPlayerPath(
+    level,
+    playerPos,
+    targetCell,
+    crates,
+    gates,
+    movingObstacles
+  );
   if (path === null) {
     return {
       valid: false,

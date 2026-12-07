@@ -43,6 +43,8 @@ export interface PatrolHazardConfig {
   end: GridPos;
   stepInterval: number; // seconds per tile
   initialPhase?: number;
+  detectRange?: number; // corridor sight distance to enter alert pursuit
+  alertSpeedMultiplier?: number; // speed boost along track when player is spotted
 }
 
 export interface PatrolHazardState extends PatrolHazardConfig {
@@ -53,6 +55,12 @@ export interface PatrolHazardState extends PatrolHazardConfig {
   renderY: number;
   stepTimer: number;
   spinAngle: number;
+  isAlert: boolean;
+  alertLevel: number; // 0..1 intensity
+  warningRatio: number; // 0..1 pre-step telegraph progress
+  nextStepPos: GridPos | null;
+  isTurning: boolean;
+  isPinned: boolean;
 }
 
 export interface DynamicGateConfig {
@@ -62,12 +70,48 @@ export interface DynamicGateConfig {
   cycleDuration: number; // total cycle in seconds
   openDuration: number; // seconds gate stays open
   phaseOffset: number; // seconds offset
+  warningSeconds?: number; // optional custom closing warning window
 }
+
+export type GateWarningPhase = 'NONE' | 'CLOSING' | 'OPENING';
 
 export interface DynamicGateState extends DynamicGateConfig {
   isOpen: boolean;
   isWarning: boolean; // closing soon telegraph
+  warningPhase: GateWarningPhase;
   phaseProgress: number; // 0..1 within current open/closed state
+  slideProgress: number; // 0 (open) .. 1 (closed) smooth piston animation
+  heldByCrate: boolean;
+}
+
+export type MovingObstacleKind = 'SENTINEL' | 'INTERCEPTOR';
+export type MovingObstaclePhase = 'PATROL' | 'WARNING' | 'COOLDOWN';
+
+export interface MovingObstacleConfig {
+  id: string;
+  kind: MovingObstacleKind;
+  waypoints: GridPos[];
+  stepInterval: number; // base seconds between patrol steps
+  warningDuration: number; // telegraph duration before executing a move
+  detectRange: number; // manhattan range to spot player and accelerate/intercept
+  speedMultiplierOnAlert?: number;
+  initialWaypointIndex?: number;
+}
+
+export interface MovingObstacleState extends MovingObstacleConfig {
+  x: number;
+  y: number;
+  renderX: number;
+  renderY: number;
+  waypointIndex: number;
+  waypointDir: 1 | -1;
+  phase: MovingObstaclePhase;
+  phaseTimer: number;
+  warningProgress: number; // 0..1 during WARNING
+  intendedNext: GridPos | null;
+  facing: Direction;
+  alertLevel: number; // 0..1 visual glow intensity
+  bumpTimer: number; // 0..1 brief shake when rerouted by crate
 }
 
 export interface LevelConfig {
@@ -85,6 +129,7 @@ export interface LevelConfig {
   targets: TargetZone[];
   hazards: PatrolHazardConfig[];
   gates: DynamicGateConfig[];
+  movingObstacles?: MovingObstacleConfig[];
   maxHearts: number;
   parMoves: number;
   parTimeSeconds: number;

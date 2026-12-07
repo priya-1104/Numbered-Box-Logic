@@ -19,6 +19,17 @@ import {
   validatePathDestination,
   validateUndoSnapshot,
 } from './moveValidator';
+import {
+  createDynamicGateStates,
+  createMovingObstacleStates,
+  createPatrolHazardStates,
+  detectObstaclePlayerCollision,
+  getObstacleDifficultyProfile,
+  ObstacleDifficultyProfile,
+  updateMovingObstaclesState,
+  updatePatrolDronesState,
+  updateTimedGatesState,
+} from './obstacles';
 import { renderGameFrame } from './renderer';
 import {
   computeLiveScore,
@@ -42,6 +53,7 @@ import {
   InvalidSelectionFlash,
   LevelConfig,
   MoveSnapshot,
+  MovingObstacleState,
   Particle,
   PatrolHazardState,
   SavedLevelSession,
@@ -76,6 +88,9 @@ export class PuzzleEngine {
   private crates: CrateState[] = [];
   private hazards: PatrolHazardState[] = [];
   private gates: DynamicGateState[] = [];
+  private movingObstacles: MovingObstacleState[] = [];
+  private difficultyProfile: ObstacleDifficultyProfile =
+    getObstacleDifficultyProfile(this.level);
   private history: MoveSnapshot[] = [];
 
   private particles: Particle[] = [];
@@ -216,28 +231,10 @@ export class PuzzleEngine {
       matchGlow: 0,
     }));
 
-    this.hazards = this.level.hazards.map((h) => {
-      const startPos =
-        h.initialPhase && h.initialPhase > 0 ? { ...h.end } : { ...h.start };
-      const startDir: 1 | -1 = h.initialPhase && h.initialPhase > 0 ? -1 : 1;
-      return {
-        ...h,
-        x: startPos.x,
-        y: startPos.y,
-        dir: startDir,
-        renderX: startPos.x,
-        renderY: startPos.y,
-        stepTimer: 0,
-        spinAngle: 0,
-      };
-    });
-
-    this.gates = this.level.gates.map((g) => ({
-      ...g,
-      isOpen: true,
-      isWarning: false,
-      phaseProgress: 0,
-    }));
+    this.hazards = createPatrolHazardStates(this.level);
+    this.gates = createDynamicGateStates(this.level);
+    this.movingObstacles = createMovingObstacleStates(this.level);
+    this.difficultyProfile = getObstacleDifficultyProfile(this.level);
 
     this.history = [];
     this.particles = [];
@@ -265,12 +262,13 @@ export class PuzzleEngine {
     this.statusTimer = 0;
     this.tutorialStep = 0;
 
-    this.updateGates(0, false);
+    this.updateGates(0, 0, false);
     const initCheck = validateBoardStateConsistency(
       this.level,
       this.player,
       this.crates,
-      this.gates
+      this.gates,
+      this.movingObstacles
     );
     if (!initCheck.consistent) {
       throw new Error(
@@ -378,28 +376,10 @@ export class PuzzleEngine {
       matchGlow: 0,
     }));
 
-    this.hazards = this.level.hazards.map((h) => {
-      const startPos =
-        h.initialPhase && h.initialPhase > 0 ? { ...h.end } : { ...h.start };
-      const startDir: 1 | -1 = h.initialPhase && h.initialPhase > 0 ? -1 : 1;
-      return {
-        ...h,
-        x: startPos.x,
-        y: startPos.y,
-        dir: startDir,
-        renderX: startPos.x,
-        renderY: startPos.y,
-        stepTimer: 0,
-        spinAngle: 0,
-      };
-    });
-
-    this.gates = this.level.gates.map((g) => ({
-      ...g,
-      isOpen: true,
-      isWarning: false,
-      phaseProgress: 0,
-    }));
+    this.hazards = createPatrolHazardStates(this.level);
+    this.gates = createDynamicGateStates(this.level);
+    this.movingObstacles = createMovingObstacleStates(this.level);
+    this.difficultyProfile = getObstacleDifficultyProfile(this.level);
 
     this.history = session.history.map((snap) => ({
       player: { ...snap.player },
@@ -427,7 +407,7 @@ export class PuzzleEngine {
     this.statusMessage = `Resumed Level ${this.level.id} progress`;
     this.statusTimer = 2.8;
 
-    this.updateGates(this.gameTimer.getElapsedSeconds(), false);
+    this.updateGates(this.gameTimer.getElapsedSeconds(), 0, false);
     this.updateTutorialProgress();
     this.eventBus.emit('level:started', { levelId: this.level.id, ambient: false });
     this.eventBus.emit('timer:started', { levelId: this.level.id });
@@ -636,7 +616,8 @@ export class PuzzleEngine {
           { x: this.player.x, y: this.player.y },
           selectedCrate,
           this.crates,
-          this.gates
+          this.gates,
+          this.movingObstacles
         );
         const chosen = pushOptions.find(
           (opt) =>
@@ -650,7 +631,8 @@ export class PuzzleEngine {
             { x: this.player.x, y: this.player.y },
             chosen.standAt,
             this.crates,
-            this.gates
+            this.gates,
+            this.movingObstacles
           );
           if (walk !== null) {
             this.queuedDir = null;
@@ -676,7 +658,8 @@ export class PuzzleEngine {
         { x: this.player.x, y: this.player.y },
         clickedCrate,
         this.crates,
-        this.gates
+        this.gates,
+        this.movingObstacles
       );
 
       if (!validation.allowed) {
@@ -735,7 +718,8 @@ export class PuzzleEngine {
       { x: this.player.x, y: this.player.y },
       cell,
       this.crates,
-      this.gates
+      this.gates,
+      this.movingObstacles
     );
     if (pathResult.valid) {
       if (pathResult.path.length > 0) {
@@ -777,14 +761,19 @@ export class PuzzleEngine {
     const snap = this.history[this.history.length - 1];
     if (!snap) return;
 
-    const undoCheck = validateUndoSnapshot(this.level, snap, this.gates);
+    const undoCheck = validateUndoSnapshot(
+      this.level,
+      snap,
+      this.gates,
+      this.movingObstacles
+    );
     if (!undoCheck.valid) {
       this.triggerInvalidSelection(
         undoCheck.blockedAt.x,
         undoCheck.blockedAt.y,
-        'Gate Closed!',
+        'Blocked!',
         undoCheck.statusMessage,
-        'UNDO_BLOCKED_BY_GATE'
+        'UNDO_BLOCKED_BY_OBSTACLE'
       );
       return;
     }
@@ -804,7 +793,7 @@ export class PuzzleEngine {
       }
     }
 
-    this.updateGates(this.gameTimer.getElapsedSeconds(), false);
+    this.updateGates(this.gameTimer.getElapsedSeconds(), 0, false);
 
     if (this.selectedCrateId !== null) {
       const prevId = this.selectedCrateId;
@@ -826,6 +815,7 @@ export class PuzzleEngine {
       playerPos: { x: this.player.x, y: this.player.y },
       crates: this.crates,
       gates: this.gates,
+      movingObstacles: this.movingObstacles,
       dir,
       isPlaying: this.isPlaying,
       isPaused: this.isPaused,
@@ -908,13 +898,14 @@ export class PuzzleEngine {
       this.moveCooldown = GAME_CONFIG.pushCooldownSeconds;
 
       // Update gate-hold state before post-commit invariant verification
-      this.updateGates(this.gameTimer.getElapsedSeconds(), false);
+      this.updateGates(this.gameTimer.getElapsedSeconds(), 0, false);
 
       const postCheck = validateBoardStateConsistency(
         this.level,
         this.player,
         this.crates,
-        this.gates
+        this.gates,
+        this.movingObstacles
       );
       if (!postCheck.consistent) {
         this.rollbackLastSnapshot();
@@ -928,7 +919,7 @@ export class PuzzleEngine {
         return;
       }
 
-      // Gently deflect patrol hazard if a crate is pushed onto its tile (staying inside patrol track and clear of crates)
+      // Gently deflect patrol hazard if a crate is pushed onto its tile (staying inside patrol track and clear of crates/obstacles)
       for (const h of this.hazards) {
         if (h.x === crateTo.x && h.y === crateTo.y) {
           h.dir = (h.dir * -1) as 1 | -1;
@@ -947,6 +938,8 @@ export class PuzzleEngine {
             h.x = backX;
             h.y = backY;
           }
+          soundFX.playDeflect();
+          this.spawnTileRing(crateTo.x + 0.5, crateTo.y + 0.5, '#38BDF8', 0.72, 0.25);
         }
       }
 
@@ -1017,7 +1010,8 @@ export class PuzzleEngine {
             { x: this.player.x, y: this.player.y },
             sel,
             this.crates,
-            this.gates
+            this.gates,
+            this.movingObstacles
           );
           if (!recheck.allowed) {
             const prevId = this.selectedCrateId;
@@ -1049,7 +1043,8 @@ export class PuzzleEngine {
       this.level,
       this.player,
       this.crates,
-      this.gates
+      this.gates,
+      this.movingObstacles
     );
     if (!postCheck.consistent) {
       this.rollbackLastSnapshot();
@@ -1092,7 +1087,7 @@ export class PuzzleEngine {
       }
     }
     this.moves = snap.moves;
-    this.updateGates(this.gameTimer.getElapsedSeconds(), false);
+    this.updateGates(this.gameTimer.getElapsedSeconds(), 0, false);
   }
 
   private pushHistory(): void {
@@ -1108,7 +1103,7 @@ export class PuzzleEngine {
   }
 
   private isBlockedForMovement(gx: number, gy: number): boolean {
-    return isCellBlocked(this.level, this.gates, gx, gy);
+    return isCellBlocked(this.level, this.gates, gx, gy, this.movingObstacles);
   }
 
   private triggerBump(): void {
@@ -1175,7 +1170,13 @@ export class PuzzleEngine {
     for (const h of this.hazards) {
       h.renderX += (h.x - h.renderX) * hazardLerp;
       h.renderY += (h.y - h.renderY) * hazardLerp;
-      h.spinAngle += dt * 7;
+      h.spinAngle += dt * (h.isAlert ? 13 : 7);
+    }
+
+    const obsLerp = 1 - Math.exp(-GAME_CONFIG.obstacleLerpSpeed * dt);
+    for (const obs of this.movingObstacles) {
+      obs.renderX += (obs.x - obs.renderX) * obsLerp;
+      obs.renderY += (obs.y - obs.renderY) * obsLerp;
     }
 
     // Update particles
@@ -1232,11 +1233,12 @@ export class PuzzleEngine {
 
     if (this.isPaused) return;
 
-    // Ambient title animation updates hazards & gates gently
+    // Ambient title animation updates hazards, gates & moving obstacles gently
     if (this.isAmbient) {
       this.ambientElapsed += dt;
-      this.updateGates(this.ambientElapsed, false);
+      this.updateGates(this.ambientElapsed, dt, false);
       this.updateHazards(dt, false);
+      this.updateMovingObstacles(dt, false);
       if (Math.random() < dt * 2.5) {
         this.spawnDust(
           1 + Math.random() * (this.level.cols - 2),
@@ -1280,54 +1282,47 @@ export class PuzzleEngine {
       }
     }
 
-    this.updateGates(this.gameTimer.getElapsedSeconds(), true);
+    this.updateGates(this.gameTimer.getElapsedSeconds(), dt, true);
     this.updateHazards(dt, true);
+    this.updateMovingObstacles(dt, true);
 
     if (wholeSecondIncremented) {
       this.emitHud(false);
     }
   }
 
-  private updateGates(elapsed: number, activePlay: boolean): void {
-    for (const gate of this.gates) {
-      // Hold gate safely open if a crate rests on it
-      const crateOnGate = this.crates.some(
-        (c) => c.x === gate.x && c.y === gate.y
-      );
-      if (crateOnGate) {
-        gate.isOpen = true;
-        gate.isWarning = false;
-        gate.phaseProgress = 0;
-        continue;
-      }
+  private updateGates(elapsed: number, dt: number, activePlay: boolean): void {
+    const report = updateTimedGatesState(
+      this.gates,
+      this.crates,
+      { x: this.player.x, y: this.player.y },
+      elapsed,
+      dt,
+      activePlay,
+      this.movingObstacles,
+      this.difficultyProfile
+    );
 
-      const cyclePos = (elapsed + gate.phaseOffset) % gate.cycleDuration;
-      const shouldBeOpen = cyclePos < gate.openDuration;
-      const wasOpen = gate.isOpen;
+    if (!activePlay) return;
 
-      gate.isOpen = shouldBeOpen;
-      if (shouldBeOpen) {
-        gate.phaseProgress = cyclePos / gate.openDuration;
-        gate.isWarning =
-          gate.openDuration - cyclePos <= GAME_CONFIG.gateWarningSeconds;
-      } else {
-        const closedDur = gate.cycleDuration - gate.openDuration;
-        gate.phaseProgress = (cyclePos - gate.openDuration) / closedDur;
-        gate.isWarning = false;
-      }
+    for (const gate of report.warningStartedGates) {
+      soundFX.playWarningTick();
+      this.spawnTileRing(gate.x + 0.5, gate.y + 0.5, '#F59E0B', 0.72, 0.3);
+    }
 
-      if (activePlay && wasOpen !== gate.isOpen) {
-        soundFX.playGateShift(gate.isOpen);
-        this.eventBus.emit('gate:shifted', {
-          gateId: gate.id,
-          isOpen: gate.isOpen,
-        });
-        // If gate snapped shut while player stands on it, nudge player off + 1 damage
-        if (!gate.isOpen && this.player.x === gate.x && this.player.y === gate.y) {
-          this.nudgePlayerOffGate(gate);
-          this.applyHazardDamage('Gate closed on you!');
-        }
-      }
+    for (const gate of report.shiftedGates) {
+      soundFX.playGateShift(gate.isOpen);
+      this.eventBus.emit('gate:shifted', {
+        gateId: gate.id,
+        isOpen: gate.isOpen,
+      });
+    }
+
+    if (report.pinchedPlayerGate) {
+      const gate = report.pinchedPlayerGate;
+      this.nudgePlayerOffGate(gate);
+      this.spawnTileRing(gate.x + 0.5, gate.y + 0.5, '#EF4444', 0.85, 0.34);
+      this.applyHazardDamage('Pinched by pneumatic gate!');
     }
   }
 
@@ -1344,7 +1339,8 @@ export class PuzzleEngine {
     for (const pos of candidates) {
       if (
         !this.isBlockedForMovement(pos.x, pos.y) &&
-        !this.crates.some((c) => c.x === pos.x && c.y === pos.y)
+        !this.crates.some((c) => c.x === pos.x && c.y === pos.y) &&
+        !this.hazards.some((h) => h.x === pos.x && h.y === pos.y)
       ) {
         this.player.x = pos.x;
         this.player.y = pos.y;
@@ -1354,82 +1350,99 @@ export class PuzzleEngine {
   }
 
   private updateHazards(dt: number, activePlay: boolean): void {
-    for (const h of this.hazards) {
-      h.stepTimer += dt;
-      if (h.stepTimer >= h.stepInterval) {
-        h.stepTimer -= h.stepInterval;
+    const report = updatePatrolDronesState(
+      this.level,
+      this.hazards,
+      this.crates,
+      this.gates,
+      this.movingObstacles,
+      { x: this.player.x, y: this.player.y },
+      dt,
+      activePlay,
+      this.difficultyProfile
+    );
 
-        const nextX = h.x + (h.axis === 'x' ? h.dir : 0);
-        const nextY = h.y + (h.axis === 'y' ? h.dir : 0);
-
-        const outOfBounds =
-          nextX < Math.min(h.start.x, h.end.x) ||
-          nextX > Math.max(h.start.x, h.end.x) ||
-          nextY < Math.min(h.start.y, h.end.y) ||
-          nextY > Math.max(h.start.y, h.end.y);
-
-        const blockedByCrate = this.crates.some(
-          (c) => c.x === nextX && c.y === nextY
-        );
-        const blockedByWall = this.isBlockedForMovement(nextX, nextY);
-
-        if (outOfBounds || blockedByCrate || blockedByWall) {
-          h.dir = (h.dir * -1) as 1 | -1;
-          const revX = h.x + (h.axis === 'x' ? h.dir : 0);
-          const revY = h.y + (h.axis === 'y' ? h.dir : 0);
-          if (
-            !this.crates.some((c) => c.x === revX && c.y === revY) &&
-            !this.isBlockedForMovement(revX, revY)
-          ) {
-            h.x = revX;
-            h.y = revY;
+    if (activePlay) {
+      if (report.newlyAlertedIds.length > 0) {
+        soundFX.playWarningTick();
+        for (const id of report.newlyAlertedIds) {
+          const drone = this.hazards.find((h) => h.id === id);
+          if (drone) {
+            this.spawnFloatingText(drone.x + 0.5, drone.y + 0.1, 'Alert!', '#FBBF24');
           }
-        } else {
-          h.x = nextX;
-          h.y = nextY;
         }
+      }
+      this.checkHazardCollision();
+    }
+  }
+
+  private updateMovingObstacles(dt: number, activePlay: boolean): void {
+    if (this.movingObstacles.length === 0) return;
+
+    const report = updateMovingObstaclesState(
+      this.level,
+      this.movingObstacles,
+      this.crates,
+      this.gates,
+      { x: this.player.x, y: this.player.y },
+      dt,
+      activePlay,
+      this.difficultyProfile
+    );
+
+    if (!activePlay) return;
+
+    for (const id of report.warningStartedIds) {
+      const obs = this.movingObstacles.find((m) => m.id === id);
+      if (obs && obs.alertLevel > 0.1) {
+        soundFX.playWarningTick();
+      }
+      if (obs && obs.intendedNext) {
+        this.spawnTileRing(
+          obs.intendedNext.x + 0.5,
+          obs.intendedNext.y + 0.5,
+          '#F59E0B',
+          0.65,
+          0.26
+        );
       }
     }
 
-    if (activePlay) {
-      this.checkHazardCollision();
+    for (const id of report.reroutedIds) {
+      const obs = this.movingObstacles.find((m) => m.id === id);
+      if (obs) {
+        soundFX.playDeflect();
+        this.spawnFloatingText(obs.x + 0.5, obs.y + 0.12, 'Rerouted!', '#38BDF8');
+      }
     }
+
+    this.checkHazardCollision();
   }
 
   private checkHazardCollision(): void {
     if (this.player.invulnTimer > 0) return;
 
-    const hit = this.hazards.find(
-      (h) => h.x === this.player.x && h.y === this.player.y
+    const hit = detectObstaclePlayerCollision(
+      this.level,
+      { x: this.player.x, y: this.player.y },
+      this.lastSafePlayerPos,
+      this.hazards,
+      this.movingObstacles,
+      this.crates,
+      this.gates
     );
     if (!hit) return;
 
-    // Knock player back to first consistent safe tile
-    const candidates = [
-      this.lastSafePlayerPos,
-      { x: this.player.x - 1, y: this.player.y },
-      { x: this.player.x + 1, y: this.player.y },
-      { x: this.player.x, y: this.player.y - 1 },
-      { x: this.player.x, y: this.player.y + 1 },
-      this.level.playerStart,
-    ];
-    for (const pos of candidates) {
-      if (
-        (pos.x !== this.player.x || pos.y !== this.player.y) &&
-        validateBoardStateConsistency(
-          this.level,
-          pos,
-          this.crates,
-          this.gates
-        ).consistent
-      ) {
-        this.player.x = pos.x;
-        this.player.y = pos.y;
-        break;
-      }
-    }
-
-    this.applyHazardDamage('Caught by Guard Drone!');
+    this.player.x = hit.knockbackPos.x;
+    this.player.y = hit.knockbackPos.y;
+    this.spawnTileRing(
+      hit.knockbackPos.x + 0.5,
+      hit.knockbackPos.y + 0.5,
+      '#EF4444',
+      0.85,
+      0.34
+    );
+    this.applyHazardDamage(hit.message);
   }
 
   private applyHazardDamage(message: string): void {
@@ -1671,7 +1684,8 @@ export class PuzzleEngine {
             { x: this.player.x, y: this.player.y },
             selectedCrate,
             this.crates,
-            this.gates
+            this.gates,
+            this.movingObstacles
           )
         : [];
 
@@ -1682,6 +1696,7 @@ export class PuzzleEngine {
       targets: this.level.targets,
       hazards: this.hazards,
       gates: this.gates,
+      movingObstacles: this.movingObstacles,
       particles: this.particles,
       floatingTexts: this.floatingTexts,
       rings: this.rings,
@@ -1709,7 +1724,10 @@ export class PuzzleEngine {
       totalCrates: this.crates.length,
       hearts: this.hearts,
       maxHearts: this.level.maxHearts,
-      hasHazards: this.hazards.length > 0 || this.gates.length > 0,
+      hasHazards:
+        this.hazards.length > 0 ||
+        this.gates.length > 0 ||
+        this.movingObstacles.length > 0,
       canUndo: this.history.length > 0,
       hintsRemaining: this.hintsRemaining,
       maxHints: this.maxHints,

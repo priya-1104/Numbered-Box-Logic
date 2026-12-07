@@ -9,6 +9,7 @@ import {
   GridPos,
   InvalidSelectionFlash,
   LevelConfig,
+  MovingObstacleState,
   Particle,
   PatrolHazardState,
   TargetZone,
@@ -30,6 +31,7 @@ export interface RenderFrameState {
   targets: TargetZone[];
   hazards: PatrolHazardState[];
   gates: DynamicGateState[];
+  movingObstacles?: MovingObstacleState[];
   particles: Particle[];
   floatingTexts: FloatingText[];
   rings?: TileRingEffect[];
@@ -191,6 +193,43 @@ export function renderGameFrame(
     ctx.restore();
   }
 
+  // 2b. Draw Intelligent Moving Obstacle Circuit Tracks
+  if (state.movingObstacles) {
+    for (const obs of state.movingObstacles) {
+      if (obs.waypoints.length < 2) continue;
+      ctx.save();
+      ctx.strokeStyle =
+        obs.kind === 'INTERCEPTOR'
+          ? 'rgba(244, 63, 94, 0.22)'
+          : 'rgba(245, 158, 11, 0.2)';
+      ctx.lineWidth = Math.max(4, tileSize * 0.12);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      obs.waypoints.forEach((wp, idx) => {
+        const wx = originX + (wp.x + 0.5) * tileSize;
+        const wy = originY + (wp.y + 0.5) * tileSize;
+        if (idx === 0) ctx.moveTo(wx, wy);
+        else ctx.lineTo(wx, wy);
+      });
+      ctx.stroke();
+
+      // Waypoint floor nodes
+      ctx.fillStyle =
+        obs.kind === 'INTERCEPTOR'
+          ? 'rgba(251, 113, 133, 0.4)'
+          : 'rgba(251, 191, 36, 0.35)';
+      for (const wp of obs.waypoints) {
+        const wx = originX + (wp.x + 0.5) * tileSize;
+        const wy = originY + (wp.y + 0.5) * tileSize;
+        ctx.beginPath();
+        ctx.arc(wx, wy, Math.max(2.5, tileSize * 0.055), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
   // 3. Draw Target Zones
   for (const target of state.targets) {
     const tx = originX + target.x * tileSize;
@@ -277,7 +316,7 @@ export function renderGameFrame(
     ctx.restore();
   }
 
-  // 4. Draw Dynamic Timed Gates
+  // 4. Draw Dynamic Timed Pneumatic Gates (with smooth piston slide & open/close warnings)
   for (const gate of state.gates) {
     const tx = originX + gate.x * tileSize;
     const ty = originY + gate.y * tileSize;
@@ -285,28 +324,106 @@ export function renderGameFrame(
     const gx = tx + pad;
     const gy = ty + pad;
     const gs = tileSize - pad * 2;
+    const cx = tx + tileSize / 2;
+    const cy = ty + tileSize / 2;
 
     ctx.save();
-    if (gate.isOpen) {
-      // Retracted open floor grate
-      ctx.fillStyle = gate.isWarning
-        ? 'rgba(245, 158, 11, 0.2)'
-        : 'rgba(16, 185, 129, 0.14)';
-      roundRectPath(ctx, gx, gy, gs, gs, tileSize * 0.12);
-      ctx.fill();
+    const isClosingWarn = gate.warningPhase === 'CLOSING';
+    const isOpeningWarn = gate.warningPhase === 'OPENING';
+    const blinkFast = Math.floor(time * 10) % 2 === 0;
 
-      ctx.strokeStyle = gate.isWarning ? '#F59E0B' : '#10B981';
-      ctx.lineWidth = Math.max(2, tileSize * 0.045);
-      roundRectPath(ctx, gx, gy, gs, gs, tileSize * 0.12);
+    // Base recessed grate
+    ctx.fillStyle = gate.heldByCrate
+      ? 'rgba(16, 185, 129, 0.18)'
+      : isClosingWarn
+        ? 'rgba(245, 158, 11, 0.22)'
+        : isOpeningWarn
+          ? 'rgba(56, 189, 248, 0.18)'
+          : gate.isOpen
+            ? 'rgba(16, 185, 129, 0.13)'
+            : 'rgba(15, 23, 42, 0.65)';
+    roundRectPath(ctx, gx, gy, gs, gs, tileSize * 0.12);
+    ctx.fill();
+
+    // Perimeter safety frame
+    ctx.strokeStyle = gate.heldByCrate
+      ? '#34D399'
+      : isClosingWarn
+        ? blinkFast
+          ? '#FBBF24'
+          : '#EF4444'
+        : isOpeningWarn
+          ? '#38BDF8'
+          : gate.isOpen
+            ? '#10B981'
+            : '#64748B';
+    ctx.lineWidth = Math.max(2, tileSize * (isClosingWarn ? 0.055 : 0.042));
+    roundRectPath(ctx, gx, gy, gs, gs, tileSize * 0.12);
+    ctx.stroke();
+
+    // Animated sliding pneumatic shutter jaws (0 = retracted, 1 = closed)
+    const slide = Math.min(1, Math.max(0, gate.slideProgress));
+    const closePreview = isClosingWarn
+      ? 0.12 + 0.08 * Math.sin(time * 16)
+      : 0;
+    const effectiveSlide = Math.max(slide, closePreview);
+
+    if (effectiveSlide > 0.02) {
+      const jawW = (gs * 0.5) * effectiveSlide;
+
+      // Left & right shutter jaws
+      for (const side of ['LEFT', 'RIGHT'] as const) {
+        const jx = side === 'LEFT' ? gx : gx + gs - jawW;
+        ctx.save();
+        roundRectPath(
+          ctx,
+          jx,
+          gy,
+          jawW,
+          gs * 0.94,
+          tileSize * 0.1
+        );
+        ctx.fillStyle = gate.isOpen ? '#78350F' : '#334155';
+        ctx.fill();
+        ctx.clip();
+
+        // Hazard diagonal caution stripes
+        ctx.fillStyle = gate.isOpen ? '#F59E0B' : '#EF4444';
+        const stripeW = Math.max(5, tileSize * 0.12);
+        for (let i = -gs; i < gs * 2; i += stripeW * 2) {
+          ctx.beginPath();
+          ctx.moveTo(gx + i, gy + gs);
+          ctx.lineTo(gx + i + stripeW, gy + gs);
+          ctx.lineTo(gx + i + stripeW + gs * 0.7, gy);
+          ctx.lineTo(gx + i + gs * 0.7, gy);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // Metallic jaw inner tooth edge
+        const edgeX = side === 'LEFT' ? jx + jawW - 2 : jx;
+        ctx.fillStyle = '#CBD5E1';
+        ctx.fillRect(edgeX, gy + 2, 2, gs * 0.94 - 4);
+      }
+    }
+
+    if (gate.heldByCrate) {
+      // Glowing safety clamps holding gate open under a crate
+      ctx.strokeStyle = '#34D399';
+      ctx.lineWidth = Math.max(2.5, tileSize * 0.055);
+      ctx.beginPath();
+      ctx.moveTo(gx - 2, cy - tileSize * 0.16);
+      ctx.lineTo(gx - 2, cy + tileSize * 0.16);
+      ctx.moveTo(gx + gs + 2, cy - tileSize * 0.16);
+      ctx.lineTo(gx + gs + 2, cy + tileSize * 0.16);
       ctx.stroke();
-
+    } else if (gate.isOpen) {
       // Countdown progress arc in center
-      const cx = tx + tileSize / 2;
-      const cy = ty + tileSize / 2;
-      const radius = tileSize * 0.22;
+      const radius = tileSize * 0.21;
       ctx.beginPath();
       ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.5)';
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
       ctx.lineWidth = Math.max(3, tileSize * 0.06);
       ctx.stroke();
 
@@ -319,65 +436,45 @@ export function renderGameFrame(
         -Math.PI / 2,
         -Math.PI / 2 + Math.PI * 2 * remainingRatio
       );
-      ctx.strokeStyle = gate.isWarning ? '#FBBF24' : '#34D399';
+      ctx.strokeStyle = isClosingWarn ? '#FBBF24' : '#34D399';
       ctx.lineWidth = Math.max(3, tileSize * 0.06);
       ctx.lineCap = 'round';
       ctx.stroke();
 
-      if (gate.isWarning && Math.floor(time * 10) % 2 === 0) {
+      if (isClosingWarn && blinkFast) {
         ctx.fillStyle = '#FBBF24';
-        ctx.font = `800 ${Math.round(tileSize * 0.24)}px Outfit, sans-serif`;
+        ctx.font = `800 ${Math.round(tileSize * 0.25)}px Outfit, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('!', cx, cy + 1);
       }
     } else {
-      // Closed raised pneumatic barrier
-      ctx.fillStyle = '#0F172A';
-      roundRectPath(ctx, gx, gy + 2, gs, gs, tileSize * 0.14);
-      ctx.fill();
-
-      ctx.fillStyle = '#475569';
-      roundRectPath(ctx, gx, gy, gs, gs * 0.9, tileSize * 0.14);
-      ctx.fill();
-
-      // Hazard diagonal stripes clipped inside closed barrier
-      ctx.save();
-      roundRectPath(ctx, gx + 2, gy + 2, gs - 4, gs * 0.86 - 4, tileSize * 0.1);
-      ctx.clip();
-      ctx.fillStyle = '#EF4444';
-      const stripeW = Math.max(6, tileSize * 0.14);
-      for (let i = -gs; i < gs * 2; i += stripeW * 2) {
-        ctx.beginPath();
-        ctx.moveTo(gx + i, gy + gs);
-        ctx.lineTo(gx + i + stripeW, gy + gs);
-        ctx.lineTo(gx + i + stripeW + gs * 0.7, gy);
-        ctx.lineTo(gx + i + gs * 0.7, gy);
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.restore();
-
       // Center lock indicator + arc until open
-      const cx = tx + tileSize / 2;
-      const cy = ty + tileSize * 0.46;
       ctx.fillStyle = '#0F172A';
       ctx.beginPath();
-      ctx.arc(cx, cy, tileSize * 0.2, 0, Math.PI * 2);
+      ctx.arc(cx, cy - 1, tileSize * 0.21, 0, Math.PI * 2);
       ctx.fill();
 
       const openRatio = Math.min(1, gate.phaseProgress);
       ctx.beginPath();
       ctx.arc(
         cx,
-        cy,
+        cy - 1,
         tileSize * 0.16,
         -Math.PI / 2,
         -Math.PI / 2 + Math.PI * 2 * openRatio
       );
-      ctx.strokeStyle = '#94A3B8';
-      ctx.lineWidth = Math.max(2, tileSize * 0.05);
+      ctx.strokeStyle = isOpeningWarn ? '#38BDF8' : '#94A3B8';
+      ctx.lineWidth = Math.max(2.5, tileSize * 0.055);
+      ctx.lineCap = 'round';
       ctx.stroke();
+
+      if (isOpeningWarn && blinkFast) {
+        ctx.fillStyle = '#38BDF8';
+        ctx.beginPath();
+        ctx.arc(cx, cy - 1, tileSize * 0.065, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
@@ -888,14 +985,87 @@ export function renderGameFrame(
     }
   }
 
-  // 7. Draw Moving Patrol Hazards
+  // 7. Draw Moving Patrol Guard Drones (with pre-step danger reticle & alert radar scan)
   for (const h of state.hazards) {
+    // Pre-step target landing reticle warning animation
+    if (!state.isAmbientPreview && h.nextStepPos && h.warningRatio > 0.05) {
+      const nx = originX + h.nextStepPos.x * tileSize;
+      const ny = originY + h.nextStepPos.y * tileSize;
+      const pad = Math.max(4, tileSize * 0.1);
+      const pulse = 0.55 + 0.45 * Math.sin(time * 22);
+      ctx.save();
+      ctx.globalAlpha = h.warningRatio * 0.85 * pulse;
+      ctx.fillStyle = h.isAlert
+        ? 'rgba(239, 68, 68, 0.22)'
+        : 'rgba(245, 158, 11, 0.18)';
+      roundRectPath(
+        ctx,
+        nx + pad,
+        ny + pad,
+        tileSize - pad * 2,
+        tileSize - pad * 2,
+        tileSize * 0.14
+      );
+      ctx.fill();
+      ctx.strokeStyle = h.isAlert ? '#F87171' : '#FBBF24';
+      ctx.lineWidth = Math.max(1.8, tileSize * 0.042);
+      ctx.setLineDash([4, 4]);
+      roundRectPath(
+        ctx,
+        nx + pad,
+        ny + pad,
+        tileSize - pad * 2,
+        tileSize - pad * 2,
+        tileSize * 0.14
+      );
+      ctx.stroke();
+      ctx.restore();
+    }
+
     const hx = originX + (h.renderX + 0.5) * tileSize;
     const hy = originY + (h.renderY + 0.5) * tileSize;
     const rad = tileSize * 0.34;
+    const dirAngle =
+      h.axis === 'x'
+        ? h.dir > 0
+          ? 0
+          : Math.PI
+        : h.dir > 0
+          ? Math.PI / 2
+          : -Math.PI / 2;
 
     ctx.save();
     ctx.translate(hx, hy);
+
+    // Subtle corridor radar scan cone
+    if (!h.isPinned) {
+      ctx.save();
+      ctx.rotate(dirAngle);
+      const coneLen = tileSize * (h.isAlert ? 1.55 : 1.05);
+      const grad = ctx.createRadialGradient(0, 0, rad * 0.4, 0, 0, coneLen);
+      grad.addColorStop(
+        0,
+        h.isAlert ? 'rgba(239, 68, 68, 0.38)' : 'rgba(248, 113, 113, 0.14)'
+      );
+      grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, coneLen, -0.36, 0.36);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Alert outer pulse ring
+    if (h.alertLevel > 0.08) {
+      const haloPulse = 1 + 0.14 * Math.sin(time * 16);
+      ctx.strokeStyle = `rgba(251, 191, 36, ${0.85 * h.alertLevel})`;
+      ctx.lineWidth = Math.max(2, tileSize * 0.045);
+      ctx.beginPath();
+      ctx.arc(0, 0, rad * 1.26 * haloPulse, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     // Shadow
     ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
@@ -906,7 +1076,7 @@ export function renderGameFrame(
     // Spinning outer saw teeth
     ctx.save();
     ctx.rotate(h.spinAngle);
-    ctx.fillStyle = '#991B1B';
+    ctx.fillStyle = h.isAlert ? '#7F1D1D' : '#991B1B';
     const teeth = 8;
     ctx.beginPath();
     for (let i = 0; i < teeth * 2; i++) {
@@ -922,31 +1092,25 @@ export function renderGameFrame(
     ctx.restore();
 
     // Guard core body
-    ctx.fillStyle = '#EF4444';
+    ctx.fillStyle = h.isAlert ? '#DC2626' : '#EF4444';
     ctx.beginPath();
     ctx.arc(0, 0, rad * 0.76, 0, Math.PI * 2);
     ctx.fill();
 
     // Glowing eye/core
-    const pulse = 0.7 + 0.3 * Math.sin(time * 8);
-    ctx.fillStyle = `rgba(254, 226, 226, ${pulse})`;
+    const pulse = 0.7 + 0.3 * Math.sin(time * (h.isAlert ? 18 : 8));
+    ctx.fillStyle = h.isAlert
+      ? `rgba(254, 240, 138, ${pulse})`
+      : `rgba(254, 226, 226, ${pulse})`;
     ctx.beginPath();
     ctx.arc(0, 0, rad * 0.34, 0, Math.PI * 2);
     ctx.fill();
 
     // Direction telegraph chevron
-    const dirAngle =
-      h.axis === 'x'
-        ? h.dir > 0
-          ? 0
-          : Math.PI
-        : h.dir > 0
-          ? Math.PI / 2
-          : -Math.PI / 2;
     ctx.save();
     ctx.rotate(dirAngle);
     ctx.translate(rad * 1.18, 0);
-    ctx.fillStyle = '#FCA5A5';
+    ctx.fillStyle = h.isTurning ? '#FBBF24' : '#FCA5A5';
     ctx.beginPath();
     ctx.moveTo(tileSize * 0.1, 0);
     ctx.lineTo(-tileSize * 0.05, -tileSize * 0.08);
@@ -956,6 +1120,173 @@ export function renderGameFrame(
     ctx.restore();
 
     ctx.restore();
+  }
+
+  // 7b. Draw Intelligent Moving Obstacles (Sentinels & Interceptors) with Pre-Move Danger Telegraph
+  if (state.movingObstacles) {
+    for (const obs of state.movingObstacles) {
+      const isWarning = obs.phase === 'WARNING' && obs.intendedNext !== null;
+      const isInterceptor = obs.kind === 'INTERCEPTOR';
+
+      // Draw danger trajectory & landing reticle before dangerous shift
+      if (isWarning && obs.intendedNext) {
+        const sx = originX + (obs.renderX + 0.5) * tileSize;
+        const sy = originY + (obs.renderY + 0.5) * tileSize;
+        const dx = originX + (obs.intendedNext.x + 0.5) * tileSize;
+        const dy = originY + (obs.intendedNext.y + 0.5) * tileSize;
+        const tx = originX + obs.intendedNext.x * tileSize;
+        const ty = originY + obs.intendedNext.y * tileSize;
+        const pad = Math.max(4, tileSize * 0.09);
+        const blink = 0.6 + 0.4 * Math.sin(time * 24);
+
+        ctx.save();
+        // Danger trajectory laser
+        ctx.strokeStyle = `rgba(248, 113, 113, ${0.45 + 0.45 * obs.warningProgress})`;
+        ctx.lineWidth = Math.max(2.5, tileSize * 0.06);
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(dx, dy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Target tile pulsing danger fill & outline
+        ctx.fillStyle = `rgba(239, 68, 68, ${(0.18 + 0.24 * obs.warningProgress) * blink})`;
+        roundRectPath(
+          ctx,
+          tx + pad,
+          ty + pad,
+          tileSize - pad * 2,
+          tileSize - pad * 2,
+          tileSize * 0.14
+        );
+        ctx.fill();
+
+        ctx.strokeStyle = `rgba(252, 165, 165, ${0.7 + 0.3 * blink})`;
+        ctx.lineWidth = Math.max(2, tileSize * 0.05);
+        roundRectPath(
+          ctx,
+          tx + pad,
+          ty + pad,
+          tileSize - pad * 2,
+          tileSize - pad * 2,
+          tileSize * 0.14
+        );
+        ctx.stroke();
+
+        // Expanding inner warning ring
+        ctx.strokeStyle = '#FBBF24';
+        ctx.lineWidth = Math.max(1.8, tileSize * 0.04);
+        ctx.beginPath();
+        ctx.arc(
+          dx,
+          dy,
+          tileSize * (0.12 + 0.16 * obs.warningProgress),
+          0,
+          Math.PI * 2
+        );
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      const jitter = isWarning
+        ? Math.sin(time * 55) * tileSize * 0.03 * obs.warningProgress
+        : obs.bumpTimer > 0
+          ? Math.sin(time * 42) * tileSize * 0.045 * obs.bumpTimer
+          : 0;
+      const ox = originX + (obs.renderX + 0.5) * tileSize + jitter;
+      const oy = originY + (obs.renderY + 0.5) * tileSize;
+      const size = tileSize * 0.78;
+
+      ctx.save();
+      ctx.translate(ox, oy);
+
+      // Shadow
+      ctx.fillStyle = 'rgba(5, 8, 16, 0.55)';
+      roundRectPath(
+        ctx,
+        -size / 2,
+        -size / 2 + 4,
+        size,
+        size,
+        tileSize * 0.18
+      );
+      ctx.fill();
+
+      // Warning / Alert aura
+      if (isWarning || obs.alertLevel > 0.1) {
+        ctx.shadowColor = isWarning
+          ? '#EF4444'
+          : isInterceptor
+            ? '#F43F5E'
+            : '#F59E0B';
+        ctx.shadowBlur = isWarning ? 16 : 10 * obs.alertLevel;
+      }
+
+      // Armored steel chassis
+      ctx.fillStyle = isInterceptor ? '#31102F' : '#1E293B';
+      roundRectPath(ctx, -size / 2, -size / 2, size, size, tileSize * 0.18);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // Perimeter caution border (flashes amber/red during WARNING)
+      ctx.strokeStyle = isWarning
+        ? Math.floor(time * 14) % 2 === 0
+          ? '#F87171'
+          : '#FBBF24'
+        : isInterceptor
+          ? '#F43F5E'
+          : '#F59E0B';
+      ctx.lineWidth = Math.max(2.2, tileSize * (isWarning ? 0.065 : 0.048));
+      roundRectPath(ctx, -size / 2, -size / 2, size, size, tileSize * 0.18);
+      ctx.stroke();
+
+      // Inner armored plate
+      const innerPad = Math.max(4, size * 0.14);
+      ctx.fillStyle = isInterceptor ? '#4C1D3D' : '#334155';
+      roundRectPath(
+        ctx,
+        -size / 2 + innerPad,
+        -size / 2 + innerPad,
+        size - innerPad * 2,
+        size - innerPad * 2,
+        tileSize * 0.11
+      );
+      ctx.fill();
+
+      // Directional sensor visor
+      const faceAngles: Record<Direction, number> = {
+        RIGHT: 0,
+        DOWN: Math.PI / 2,
+        LEFT: Math.PI,
+        UP: -Math.PI / 2,
+      };
+      ctx.save();
+      ctx.rotate(faceAngles[obs.facing]);
+      ctx.fillStyle = '#0F172A';
+      roundRectPath(
+        ctx,
+        size * 0.06,
+        -size * 0.22,
+        size * 0.28,
+        size * 0.44,
+        4
+      );
+      ctx.fill();
+
+      ctx.fillStyle = isWarning
+        ? '#FEF08A'
+        : isInterceptor
+          ? '#FB7185'
+          : '#FBBF24';
+      ctx.beginPath();
+      ctx.arc(size * 0.2, -size * 0.09, Math.max(2, tileSize * 0.042), 0, Math.PI * 2);
+      ctx.arc(size * 0.2, size * 0.09, Math.max(2, tileSize * 0.042), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.restore();
+    }
   }
 
   // 8. Draw Player Character ("CrateBuddy")

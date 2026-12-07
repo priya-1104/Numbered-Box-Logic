@@ -67,11 +67,24 @@ Every directional step returns an explicit `MoveClassification` (`CORRECT`, `INC
 
 ---
 
-## 6. Patrol Hazards & Hearts
-- **Patrol Guard Drones** follow deterministic linear tracks (`x` or `y` axis) and reverse direction when reaching track ends, walls, gates, or boxes.
-- Pushing a box onto a drone's tile deflects the drone backward along its track.
-- Touching a drone costs `1` heart (with brief post-hit invulnerability and knockback to the last safe tile). Losing all hearts (`0 / maxHearts`) triggers **Game Over**.
-- Level 1 has `0` hazards; Level 2 introduces `2` drones and `2` timed gates; Level 3 – Expert Challenge introduces `3` drones, `1` timed gate, and an ordered north-tunnel layout.
+## 6. Advanced Obstacles, Patrol Drones & Hearts
+- **Progressive Difficulty Across Levels**:
+  - **Level 1 (`Beginner`)**: Static pillars (`O`) only (`0` moving hazards).
+  - **Level 2 (`Advanced`)**: `2` Timed Pneumatic Gates with pre-close/pre-open warnings, `2` sightline-aware Guard Drones, and `1` patrolling **Moving Sentinel**.
+  - **Level 3 (`Hard – Expert Challenge`)**: Tighter gate timings, `3` faster alert-capable Guard Drones, `1` **Moving Sentinel**, and `1` **Interceptor Sentinel** that accelerates when the player enters detection range.
+- **Timed Pneumatic Gates (`G`)**:
+  - Emit a pulsing amber **closing warning** (`CLOSING`) before snapping shut and a cyan **opening telegraph** (`OPENING`) shortly before releasing.
+  - Hold open safely whenever a numbered box or moving obstacle occupies the gate tile (`heldByCrate`).
+- **Patrol Guard Drones**:
+  - Follow deterministic linear tracks (`x` or `y` axis) and emit a pre-step target reticle (`warningRatio`) before advancing or turning.
+  - **Corridor Sightline Alert**: When the player stands in an unobstructed line of sight along a drone's track within `detectRange`, the drone enters Alert state, orients toward the player, and moves faster along its track.
+  - Pushing a box onto a drone's tile deflects the drone backward along its track.
+- **Intelligent Moving Obstacles (`SENTINEL` & `INTERCEPTOR`)**:
+  - Cycle through `PATROL -> WARNING -> step & COOLDOWN`: before executing any step, they lock onto `intendedNext` and display a pulsing red warning beam and target reticle (`warningDuration`).
+  - When the player enters `detectRange`, they turn alert and choose valid circuit steps closer to the player; if a box or closed gate blocks their planned destination, they cleanly cancel and reroute along open tiles so puzzles can never be deadlocked.
+  - Neither the player nor boxes can move or be pushed onto a tile occupied by a Moving Sentinel/Interceptor (`Sentinel!`).
+- **Obstacle Collision & Knockback**:
+  - Touching a Guard Drone, Moving Sentinel, or Interceptor, or being caught inside a closing gate, costs `1` heart (with brief post-hit invulnerability and guaranteed-safe knockback). Losing all hearts (`0 / maxHearts`) triggers **Game Over**.
 
 ---
 
@@ -79,7 +92,7 @@ Every directional step returns an explicit `MoveClassification` (`CORRECT`, `INC
 Every handcrafted level (`LEVELS` 1–3) and `"New Numbers"` remixed variant must pass `validateLevelRules` (`src/game/rules.ts`) and `validatePuzzleNumbers` (`src/game/numberGenerator.ts`):
 - Box IDs and target IDs must all be positive integers with **no duplicates** (`1..N` bijection).
 - Box counts and target counts must match (`crates.length === targets.length`).
-- Player start, boxes, targets, gates, and hazard endpoints must sit on walkable non-wall/non-obstacle tiles with no overlapping initial positions.
+- Player start, boxes, targets, gates, hazard endpoints, and moving obstacle waypoints must sit on walkable non-wall/non-obstacle tiles with no overlapping initial positions.
 
 ---
 
@@ -99,10 +112,10 @@ Every handcrafted level (`LEVELS` 1–3) and `"New Numbers"` remixed variant mus
 
 ## 9. Move Validation & State Consistency (`src/game/moveValidator.ts`)
 Every directional step, path destination, and undo restoration goes through a transactional validator before modifying live state:
-1. **Pre-Move Check**: Verifies gameplay is active and unpaused, and confirms `validateBoardStateConsistency` holds (player and boxes in bounds, on open tiles, with unique box IDs and zero overlaps).
-2. **Rule Evaluation**: Delegates movement/push checks to `evaluateStep` and produces clear user-facing rejection feedback (`Wall!`, `Pillar!`, `Gate Closed!`, `2 Boxes!`, `Boundary!`).
+1. **Pre-Move Check**: Verifies gameplay is active and unpaused, and confirms `validateBoardStateConsistency` holds (player and boxes in bounds, on open tiles, clear of moving obstacles, with unique box IDs and zero overlaps).
+2. **Rule Evaluation**: Delegates movement/push checks to `evaluateStep` and produces clear user-facing rejection feedback (`Wall!`, `Pillar!`, `Gate Closed!`, `Sentinel!`, `2 Boxes!`, `Boundary!`).
 3. **Post-Move Simulation & Rollback**: Simulates the resulting player, box, and gate-hold state before committing. The engine also verifies post-commit consistency and rolls back from the undo snapshot if any invariant fails.
-4. **Undo & Knockback Safety**: `validateUndoSnapshot` prevents restoring a player onto a currently closed pneumatic gate, and hazard knockback checks `validateBoardStateConsistency` before relocating the player.
+4. **Undo & Knockback Safety**: `validateUndoSnapshot` prevents restoring a player onto a currently closed pneumatic gate or moving obstacle, and unified hazard/obstacle knockback checks `validateBoardStateConsistency` before relocating the player.
 
 ---
 
@@ -117,12 +130,14 @@ Every directional step, path destination, and undo restoration goes through a tr
 ---
 
 ## 11. Verifying Rules & Tests
-Run the automated rule, move-validation, timer, hint, and number-generator verification suites from the project root:
+Run the automated rule, obstacle, move-validation, timer, hint, storage, and number-generator verification suites from the project root:
 
 ```bash
+npx tsx src/game/obstacles.test.ts
 npx tsx src/game/hints.test.ts
 npx tsx src/game/timer.test.ts
 npx tsx src/game/moveValidator.test.ts
 npx tsx src/game/rules.test.ts
+npx tsx src/game/storage.test.ts
 npx tsx src/game/numberGenerator.test.ts
 ```

@@ -6,6 +6,7 @@ import {
   DynamicGateState,
   GridPos,
   LevelConfig,
+  MovingObstacleState,
 } from './types';
 
 export interface BoardMetrics {
@@ -70,10 +71,11 @@ export function findPlayerPath(
   start: GridPos,
   goal: GridPos,
   crates: ReadonlyArray<Pick<CrateState, 'x' | 'y'>>,
-  gates: ReadonlyArray<Pick<DynamicGateState, 'x' | 'y' | 'isOpen'>>
+  gates: ReadonlyArray<Pick<DynamicGateState, 'x' | 'y' | 'isOpen'>>,
+  movingObstacles: ReadonlyArray<Pick<MovingObstacleState, 'x' | 'y'>> = []
 ): Direction[] | null {
   if (start.x === goal.x && start.y === goal.y) return [];
-  if (isCellBlocked(level, gates, goal.x, goal.y)) return null;
+  if (isCellBlocked(level, gates, goal.x, goal.y, movingObstacles)) return null;
   if (crates.some((c) => c.x === goal.x && c.y === goal.y)) return null;
 
   const crateSet = new Set(crates.map((c) => `${c.x},${c.y}`));
@@ -104,7 +106,7 @@ export function findPlayerPath(
       const ny = cur.y + dy;
       const nk = key(nx, ny);
       if (visited.has(nk)) continue;
-      if (isCellBlocked(level, gates, nx, ny)) continue;
+      if (isCellBlocked(level, gates, nx, ny, movingObstacles)) continue;
       if (crateSet.has(nk)) continue;
 
       visited.add(nk);
@@ -128,7 +130,8 @@ export function getCratePushOptions(
   playerPos: GridPos,
   crate: Pick<CrateState, 'x' | 'y'>,
   crates: ReadonlyArray<Pick<CrateState, 'x' | 'y'>>,
-  gates: ReadonlyArray<Pick<DynamicGateState, 'x' | 'y' | 'isOpen'>>
+  gates: ReadonlyArray<Pick<DynamicGateState, 'x' | 'y' | 'isOpen'>>,
+  movingObstacles: ReadonlyArray<Pick<MovingObstacleState, 'x' | 'y'>> = []
 ): PushOption[] {
   const options: PushOption[] = [];
 
@@ -137,16 +140,23 @@ export function getCratePushOptions(
     const standAt = { x: crate.x - dx, y: crate.y - dy };
 
     const pushBlocked =
-      isCellBlocked(level, gates, pushTo.x, pushTo.y) ||
+      isCellBlocked(level, gates, pushTo.x, pushTo.y, movingObstacles) ||
       crates.some((c) => c.x === pushTo.x && c.y === pushTo.y);
 
     const standBlocked =
-      isCellBlocked(level, gates, standAt.x, standAt.y) ||
+      isCellBlocked(level, gates, standAt.x, standAt.y, movingObstacles) ||
       crates.some((c) => c.x === standAt.x && c.y === standAt.y);
 
     if (pushBlocked || standBlocked) continue;
 
-    const path = findPlayerPath(level, playerPos, standAt, crates, gates);
+    const path = findPlayerPath(
+      level,
+      playerPos,
+      standAt,
+      crates,
+      gates,
+      movingObstacles
+    );
     options.push({
       dir,
       pushTo,
@@ -175,9 +185,17 @@ export function validateCrateSelection(
   playerPos: GridPos,
   crate: Pick<CrateState, 'id' | 'x' | 'y'>,
   crates: ReadonlyArray<Pick<CrateState, 'id' | 'x' | 'y'>>,
-  gates: ReadonlyArray<Pick<DynamicGateState, 'x' | 'y' | 'isOpen'>>
+  gates: ReadonlyArray<Pick<DynamicGateState, 'x' | 'y' | 'isOpen'>>,
+  movingObstacles: ReadonlyArray<Pick<MovingObstacleState, 'x' | 'y'>> = []
 ): SelectionValidation {
-  const options = getCratePushOptions(level, playerPos, crate, crates, gates);
+  const options = getCratePushOptions(
+    level,
+    playerPos,
+    crate,
+    crates,
+    gates,
+    movingObstacles
+  );
   const reachableOptions = options.filter((o) => o.reachable);
 
   if (reachableOptions.length > 0) {

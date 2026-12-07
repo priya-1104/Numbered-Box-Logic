@@ -99,6 +99,15 @@ class SoundController {
     }
   }
 
+  public playWarningTick(): void {
+    this.playTone(620, 0.055, 'triangle', 0.04, 0, 520);
+  }
+
+  public playDeflect(): void {
+    this.playTone(380, 0.07, 'square', 0.055, 0, 240);
+    this.playTone(540, 0.06, 'triangle', 0.045, 0.02, 420);
+  }
+
   public playDamage(): void {
     this.playTone(190, 0.16, 'sawtooth', 0.14, 0, 70);
     this.playTone(130, 0.22, 'square', 0.1, 0.06, 55);

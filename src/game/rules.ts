@@ -6,6 +6,7 @@ import {
   DynamicGateState,
   GridPos,
   LevelConfig,
+  MovingObstacleState,
 } from './types';
 
 export const DIR_DELTA: Record<Direction, { dx: number; dy: number }> = {
@@ -19,7 +20,8 @@ export type TileBlockCause =
   | 'OUT_OF_BOUNDS'
   | 'WALL'
   | 'OBSTACLE'
-  | 'GATE_CLOSED';
+  | 'GATE_CLOSED'
+  | 'MOVING_OBSTACLE';
 
 export type BlockCause = TileBlockCause | 'CRATE';
 
@@ -47,7 +49,8 @@ export function getTileBlockCause(
   level: LevelConfig,
   gates: ReadonlyArray<Pick<DynamicGateState, 'x' | 'y' | 'isOpen'>>,
   gx: number,
-  gy: number
+  gy: number,
+  movingObstacles: ReadonlyArray<Pick<MovingObstacleState, 'x' | 'y'>> = []
 ): TileBlockCause | null {
   if (gx < 0 || gy < 0 || gx >= level.cols || gy >= level.rows) {
     return 'OUT_OF_BOUNDS';
@@ -57,6 +60,9 @@ export function getTileBlockCause(
   if (ch === 'O') return 'OBSTACLE';
   const gate = gates.find((g) => g.x === gx && g.y === gy);
   if (gate && !gate.isOpen) return 'GATE_CLOSED';
+  if (movingObstacles.some((m) => m.x === gx && m.y === gy)) {
+    return 'MOVING_OBSTACLE';
+  }
   return null;
 }
 
@@ -64,9 +70,10 @@ export function isCellBlocked(
   level: LevelConfig,
   gates: ReadonlyArray<Pick<DynamicGateState, 'x' | 'y' | 'isOpen'>>,
   gx: number,
-  gy: number
+  gy: number,
+  movingObstacles: ReadonlyArray<Pick<MovingObstacleState, 'x' | 'y'>> = []
 ): boolean {
-  return getTileBlockCause(level, gates, gx, gy) !== null;
+  return getTileBlockCause(level, gates, gx, gy, movingObstacles) !== null;
 }
 
 /**
@@ -96,6 +103,7 @@ export type BlockedStepReason =
   | 'WALL'
   | 'OBSTACLE'
   | 'GATE_CLOSED'
+  | 'MOVING_OBSTACLE'
   | 'CRATE_BLOCKED';
 
 export type MoveClassification = 'CORRECT' | 'INCORRECT' | 'NEUTRAL';
@@ -137,7 +145,8 @@ export function evaluateStep(
   playerPos: GridPos,
   crates: ReadonlyArray<Pick<CrateState, 'id' | 'x' | 'y'>>,
   gates: ReadonlyArray<Pick<DynamicGateState, 'x' | 'y' | 'isOpen'>>,
-  dir: Direction
+  dir: Direction,
+  movingObstacles: ReadonlyArray<Pick<MovingObstacleState, 'x' | 'y'>> = []
 ): StepEvaluation {
   const delta = DIR_DELTA[dir];
   if (!delta) {
@@ -153,7 +162,13 @@ export function evaluateStep(
   const nx = playerPos.x + delta.dx;
   const ny = playerPos.y + delta.dy;
 
-  const playerBlock = getTileBlockCause(level, gates, nx, ny);
+  const playerBlock = getTileBlockCause(
+    level,
+    gates,
+    nx,
+    ny,
+    movingObstacles
+  );
   if (playerBlock !== null) {
     return {
       kind: 'BLOCKED',
@@ -175,7 +190,13 @@ export function evaluateStep(
 
   const cx = nx + delta.dx;
   const cy = ny + delta.dy;
-  const crateTileBlock = getTileBlockCause(level, gates, cx, cy);
+  const crateTileBlock = getTileBlockCause(
+    level,
+    gates,
+    cx,
+    cy,
+    movingObstacles
+  );
   if (crateTileBlock !== null) {
     return {
       kind: 'BLOCKED',
@@ -376,6 +397,37 @@ export function validateLevelRules(level: LevelConfig): LevelConsistencyReport {
     }
     if (h.stepInterval <= 0) {
       errors.push(`Hazard ${h.id} must have a positive stepInterval.`);
+    }
+  }
+
+  if (level.movingObstacles) {
+    for (const obs of level.movingObstacles) {
+      if (obs.waypoints.length < 2) {
+        errors.push(`Moving obstacle ${obs.id} must have at least 2 waypoints.`);
+        continue;
+      }
+      for (const wp of obs.waypoints) {
+        if (isStaticWallOrObstacle(level, wp.x, wp.y)) {
+          errors.push(`Moving obstacle ${obs.id} waypoint (${wp.x},${wp.y}) must be walkable.`);
+        }
+      }
+      const startIdx = Math.min(
+        Math.max(0, obs.initialWaypointIndex ?? 0),
+        obs.waypoints.length - 1
+      );
+      const startPos = obs.waypoints[startIdx];
+      if (
+        startPos.x === level.playerStart.x &&
+        startPos.y === level.playerStart.y
+      ) {
+        errors.push(`Moving obstacle ${obs.id} overlaps playerStart.`);
+      }
+      if (level.crates.some((c) => c.x === startPos.x && c.y === startPos.y)) {
+        errors.push(`Moving obstacle ${obs.id} overlaps an initial crate.`);
+      }
+      if (obs.stepInterval <= 0 || obs.warningDuration <= 0) {
+        errors.push(`Moving obstacle ${obs.id} timings must be positive.`);
+      }
     }
   }
 
