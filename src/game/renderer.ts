@@ -43,6 +43,7 @@ export interface RenderFrameState {
   pushOptions?: PushOption[];
   invalidFlash?: InvalidSelectionFlash | null;
   activeHint?: ActiveHint | null;
+  victoryProgress?: number;
 }
 
 
@@ -1417,6 +1418,50 @@ export function renderGameFrame(
     ctx.strokeText(ft.text, fx, fy);
     ctx.fillStyle = ft.color;
     ctx.fillText(ft.text, fx, fy);
+    ctx.restore();
+  }
+
+  // 11. Draw Level Completion Celebration Glow & Shockwave Ring
+  const victoryProgress = state.victoryProgress ?? 0;
+  if (victoryProgress > 0) {
+    const p = Math.min(1, Math.max(0, victoryProgress));
+    const envelope = Math.sin(p * Math.PI);
+    const centerX = originX + boardW / 2;
+    const centerY = originY + boardH / 2;
+    const maxDim = Math.max(boardW, boardH);
+    const accentHex = isExpert ? '#FBBF24' : '#34D399';
+    const accentRgb = isExpert ? '251, 191, 36' : '52, 211, 153';
+
+    ctx.save();
+    // Soft radial celebration glow over the board
+    const glowGrad = ctx.createRadialGradient(
+      centerX,
+      centerY,
+      tileSize * 0.3,
+      centerX,
+      centerY,
+      maxDim * 0.72
+    );
+    glowGrad.addColorStop(0, `rgba(${accentRgb}, ${0.26 * envelope})`);
+    glowGrad.addColorStop(1, `rgba(${accentRgb}, 0)`);
+    ctx.fillStyle = glowGrad;
+    ctx.fillRect(originX - 24, originY - 24, boardW + 48, boardH + 48);
+
+    // Expanding celebratory shockwave ring
+    const waveR = tileSize * 0.5 + p * maxDim * 0.65;
+    ctx.strokeStyle = `rgba(${accentRgb}, ${(1 - p) * 0.85})`;
+    ctx.lineWidth = Math.max(2.5, tileSize * 0.08 * (1 - p * 0.45));
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, waveR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Glowing board perimeter highlight
+    ctx.shadowColor = accentHex;
+    ctx.shadowBlur = 20 * envelope;
+    ctx.strokeStyle = `rgba(${accentRgb}, ${0.85 * envelope})`;
+    ctx.lineWidth = Math.max(3, tileSize * 0.07);
+    roundRectPath(ctx, originX - 4, originY - 4, boardW + 8, boardH + 8, 16);
+    ctx.stroke();
     ctx.restore();
   }
 

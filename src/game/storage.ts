@@ -265,6 +265,7 @@ export function createDefaultProgress(): PlayerProgress {
     unlockedLevels: buildDefaultUnlocks(levels),
     achievements: {},
     activeSession: null,
+    tutorialCompleted: false,
   };
 }
 
@@ -352,6 +353,7 @@ export function sanitizeLoadedProgress(raw: unknown): PlayerProgress {
     unlockedLevels,
     achievements: sanitizedAchievements,
     activeSession: sanitizeSavedSession(raw.activeSession, unlockedLevels),
+    tutorialCompleted: raw.tutorialCompleted === true,
   };
 }
 
@@ -427,6 +429,7 @@ export function hasSavedProgress(progress: PlayerProgress): boolean {
       !progress.soundEnabled ||
       progress.sfxEnabled === false ||
       progress.musicEnabled === false ||
+      progress.tutorialCompleted === true ||
       (progress.soundVolume !== undefined && progress.soundVolume !== 0.75) ||
       (progress.lastPlayedLevelId ?? 1) > 1
   );
@@ -500,6 +503,21 @@ export function saveActiveSession(
     ...current,
     lastPlayedLevelId: safeSession?.levelId ?? current.lastPlayedLevelId ?? 1,
     activeSession: safeSession,
+  };
+  saveProgress(next);
+  return next;
+}
+
+export function markTutorialCompleted(
+  current: PlayerProgress,
+  completed = true
+): PlayerProgress {
+  if (Boolean(current.tutorialCompleted) === completed) {
+    return current;
+  }
+  const next: PlayerProgress = {
+    ...current,
+    tutorialCompleted: completed,
   };
   saveProgress(next);
   return next;

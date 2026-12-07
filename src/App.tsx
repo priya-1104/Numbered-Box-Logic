@@ -1,15 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Award, Grid2X2, Play, X } from 'lucide-react';
+import { Award, BookOpen, Grid2X2, Play, X } from 'lucide-react';
 import { AchievementsModal } from './components/AchievementsModal';
 import { AudioControlsCluster } from './components/AudioControls';
+import { BeginnerTutorial } from './components/BeginnerTutorial';
 import {
   GameOverModal,
   PauseModal,
   ResetProgressModal,
+  RestartConfirmModal,
   VictoryModal,
 } from './components/GameModals';
 import { HudBar, formatDuration } from './components/HudBar';
 import { LevelSelectModal } from './components/LevelSelectModal';
+import {
+  LevelTransitionInfo,
+  LevelTransitionOverlay,
+} from './components/LevelTransitionOverlay';
 import { Logo } from './components/Logo';
 import { PlayerStatsSection } from './components/PlayerStatsSection';
 import { TouchControls } from './components/TouchControls';
@@ -25,6 +31,7 @@ import {
 import {
   isLevelUnlocked,
   loadProgress,
+  markTutorialCompleted,
   parseStoredProgressJson,
   recordLevelVictory,
   resetProgress,
@@ -76,7 +83,11 @@ export default function App() {
 
   const [isCellHovered, setIsCellHovered] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [showRestartConfirm, setShowRestartConfirm] = useState(false);
   const [showAchievements, setShowAchievements] = useState(false);
+  const [showTutorial, setShowTutorial] = useState(false);
+  const [levelTransition, setLevelTransition] =
+    useState<LevelTransitionInfo | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -85,8 +96,15 @@ export default function App() {
   const screenRef = useRef<GameScreenState>(screen);
   const prevScreenRef = useRef<GameScreenState>('TITLE');
   const progressRef = useRef<PlayerProgress>(progress);
+  const restartOpenedFromPausedRef = useRef(false);
+  const showRestartConfirmRef = useRef(false);
+  const transitionTimerRef = useRef<number | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const wasSwipeRef = useRef(false);
+
+  useEffect(() => {
+    showRestartConfirmRef.current = showRestartConfirm;
+  }, [showRestartConfirm]);
 
   useEffect(() => {
     screenRef.current = screen;
@@ -113,22 +131,26 @@ export default function App() {
         setHud(snapshot);
       },
       onVictory: (summary) => {
-        const { next, isNewBest, newlyUnlockedAchievements } =
-          recordLevelVictory(
-            progressRef.current,
-            summary.levelId,
-            summary.score,
-            summary.moves,
-            summary.elapsedSeconds,
-            summary.stars,
-            summary.heartsRemaining
-          );
-        progressRef.current = next;
-        setProgress(next);
+        const recorded = recordLevelVictory(
+          progressRef.current,
+          summary.levelId,
+          summary.score,
+          summary.moves,
+          summary.elapsedSeconds,
+          summary.stars,
+          summary.heartsRemaining
+        );
+        const finalProgress =
+          summary.levelId === 1
+            ? markTutorialCompleted(recorded.next, true)
+            : recorded.next;
+        progressRef.current = finalProgress;
+        setProgress(finalProgress);
+        setShowTutorial(false);
         setVictorySummary({
           ...summary,
-          isNewBest,
-          newlyUnlockedAchievements,
+          isNewBest: recorded.isNewBest,
+          newlyUnlockedAchievements: recorded.newlyUnlockedAchievements,
         });
         setScreen('VICTORY');
       },
@@ -159,46 +181,87 @@ export default function App() {
     resizeObserver.observe(container);
 
     return () => {
+      if (transitionTimerRef.current !== null) {
+        window.clearTimeout(transitionTimerRef.current);
+        transitionTimerRef.current = null;
+      }
       resizeObserver.disconnect();
       engine.destroy();
       engineRef.current = null;
     };
   }, []);
 
-  const startLevel = useCallback((levelId: number) => {
-    if (!isLevelUnlocked(progressRef.current, levelId)) return;
-    soundFX.playClick();
-    setVictorySummary(null);
-    const updated = updateLastPlayedLevel(progressRef.current, levelId);
-    progressRef.current = updated;
-    setProgress(updated);
-    const config = getLevelById(levelId);
-    activeLevelConfigRef.current = config;
-    engineRef.current?.loadLevel(config, false);
-    setScreen('PLAYING');
-  }, []);
+  const triggerLevelTransition = useCallback(
+    (config: LevelConfig, isRemixed = false) => {
+      if (transitionTimerRef.current !== null) {
+        window.clearTimeout(transitionTimerRef.current);
+      }
+      setLevelTransition({
+        key: Date.now(),
+        levelId: config.id,
+        levelTitle: config.title,
+        difficulty: config.difficulty,
+        isRemixed,
+      });
+      transitionTimerRef.current = window.setTimeout(() => {
+        transitionTimerRef.current = null;
+        setLevelTransition(null);
+      }, 520);
+    },
+    []
+  );
 
-  const startGeneratedLevel = useCallback((baseLevelId: number) => {
-    if (!isLevelUnlocked(progressRef.current, baseLevelId)) return;
-    soundFX.playClick();
-    setVictorySummary(null);
-    const updated = updateLastPlayedLevel(progressRef.current, baseLevelId);
-    progressRef.current = updated;
-    setProgress(updated);
-    const generated = createGeneratedLevel(baseLevelId);
-    activeLevelConfigRef.current = generated;
-    engineRef.current?.loadLevel(generated, false);
-    setScreen('PLAYING');
-  }, []);
+  const startLevel = useCallback(
+    (levelId: number) => {
+      if (!isLevelUnlocked(progressRef.current, levelId)) return;
+      soundFX.playClick();
+      setShowRestartConfirm(false);
+      setVictorySummary(null);
+      const updated = updateLastPlayedLevel(progressRef.current, levelId);
+      progressRef.current = updated;
+      setProgress(updated);
+      const config = getLevelById(levelId);
+      activeLevelConfigRef.current = config;
+      engineRef.current?.loadLevel(config, false);
+      setShowTutorial(levelId === 1 && !updated.tutorialCompleted);
+      triggerLevelTransition(config, false);
+      setScreen('PLAYING');
+    },
+    [triggerLevelTransition]
+  );
+
+  const startGeneratedLevel = useCallback(
+    (baseLevelId: number) => {
+      if (!isLevelUnlocked(progressRef.current, baseLevelId)) return;
+      soundFX.playClick();
+      setShowRestartConfirm(false);
+      setVictorySummary(null);
+      const updated = updateLastPlayedLevel(progressRef.current, baseLevelId);
+      progressRef.current = updated;
+      setProgress(updated);
+      const generated = createGeneratedLevel(baseLevelId);
+      activeLevelConfigRef.current = generated;
+      engineRef.current?.loadLevel(generated, false);
+      setShowTutorial(false);
+      triggerLevelTransition(generated, true);
+      setScreen('PLAYING');
+    },
+    [triggerLevelTransition]
+  );
 
   const handleResumeSavedSession = useCallback(() => {
     const saved = progressRef.current.activeSession;
     if (!saved) return;
     soundFX.playClick();
+    setShowRestartConfirm(false);
     setVictorySummary(null);
     activeLevelConfigRef.current = saved.levelConfig;
     const restored = engineRef.current?.restoreSession(saved) ?? false;
     if (restored) {
+      setShowTutorial(
+        saved.levelId === 1 && !progressRef.current.tutorialCompleted
+      );
+      triggerLevelTransition(saved.levelConfig, false);
       setScreen('PLAYING');
     } else {
       const next = saveActiveSession(progressRef.current, null);
@@ -206,7 +269,7 @@ export default function App() {
       setProgress(next);
       startLevel(saved.levelId);
     }
-  }, [startLevel]);
+  }, [startLevel, triggerLevelTransition]);
 
   const handleToggleSound = useCallback(() => {
     setProgress((prev) => {
@@ -298,14 +361,49 @@ export default function App() {
     setScreen('PLAYING');
   }, []);
 
-  const handleRestart = useCallback(() => {
+  const handleRestartImmediate = useCallback(() => {
     soundFX.playClick();
+    setShowRestartConfirm(false);
     setVictorySummary(null);
     const currentConfig =
       activeLevelConfigRef.current ?? getLevelById(hud.levelId);
     engineRef.current?.loadLevel(currentConfig, false);
+    setShowTutorial(
+      currentConfig.id === 1 && !progressRef.current.tutorialCompleted
+    );
     setScreen('PLAYING');
   }, [hud.levelId]);
+
+  const handleRequestRestart = useCallback(() => {
+    if (
+      screenRef.current !== 'PLAYING' &&
+      screenRef.current !== 'PAUSED'
+    ) {
+      return;
+    }
+    soundFX.playClick();
+    restartOpenedFromPausedRef.current = screenRef.current === 'PAUSED';
+    if (screenRef.current === 'PLAYING') {
+      engineRef.current?.setPaused(true);
+    }
+    setShowRestartConfirm(true);
+  }, []);
+
+  const handleCancelRestart = useCallback(() => {
+    soundFX.playClick();
+    setShowRestartConfirm(false);
+    if (!restartOpenedFromPausedRef.current && screenRef.current === 'PLAYING') {
+      engineRef.current?.setPaused(false);
+    }
+  }, []);
+
+  const handleFinishTutorial = useCallback(() => {
+    soundFX.playClick();
+    const next = markTutorialCompleted(progressRef.current, true);
+    progressRef.current = next;
+    setProgress(next);
+    setShowTutorial(false);
+  }, []);
 
   const handleHint = useCallback(() => {
     engineRef.current?.requestHint();
@@ -394,11 +492,18 @@ export default function App() {
         return;
       }
 
+      if (showRestartConfirmRef.current) {
+        if (key === 'Escape') {
+          handleCancelRestart();
+        }
+        return;
+      }
+
       if (screenRef.current === 'PAUSED') {
         if (key === 'Escape' || lower === 'p') {
           handleResume();
         } else if (lower === 'r') {
-          handleRestart();
+          handleRequestRestart();
         } else if (lower === 'm') {
           handleToggleSound();
         }
@@ -420,7 +525,7 @@ export default function App() {
       } else if (lower === 'z' || key === 'Backspace') {
         handleUndo();
       } else if (lower === 'r') {
-        handleRestart();
+        handleRequestRestart();
       } else if (lower === 'm') {
         handleToggleSound();
       } else if (key === 'Escape' || lower === 'p') {
@@ -481,10 +586,11 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [
+    handleCancelRestart,
     handleHint,
     handleMove,
     handlePause,
-    handleRestart,
+    handleRequestRestart,
     handleResume,
     handleResumeSavedSession,
     handleToggleSound,
@@ -575,7 +681,7 @@ export default function App() {
           soundVolume={progress.soundVolume ?? 0.75}
           onHint={handleHint}
           onUndo={handleUndo}
-          onRestart={handleRestart}
+          onRestart={handleRequestRestart}
           onPause={handlePause}
           onLevelSelect={handleOpenLevelSelect}
           onTitle={handleReturnToTitle}
@@ -603,6 +709,15 @@ export default function App() {
           }`}
           aria-label="Numbered Box Logic Game Board"
         />
+
+        {/* Interactive Beginner Tutorial Overlay (Level 1) */}
+        {screen === 'PLAYING' && hud.levelId === 1 && showTutorial && (
+          <BeginnerTutorial
+            hud={hud}
+            onComplete={handleFinishTutorial}
+            onDismiss={handleFinishTutorial}
+          />
+        )}
 
         {/* Title Screen Overlay */}
         {screen === 'TITLE' && (
@@ -757,14 +872,38 @@ export default function App() {
               {currentHint}
             </p>
           </div>
-          <p className="hidden lg:block text-xs text-slate-400 whitespace-nowrap shrink-0">
-            WASD / Arrows / Click Box · H Hint · Z Undo · R Restart · Esc Pause
-          </p>
+          <div className="flex items-center gap-3 shrink-0">
+            {hud.levelId === 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundFX.playClick();
+                  setShowTutorial((prev) => !prev);
+                }}
+                className={`h-7 px-2.5 inline-flex items-center gap-1.5 rounded-md text-xs font-semibold border transition-all duration-150 cursor-pointer whitespace-nowrap ${
+                  showTutorial
+                    ? 'bg-sky-500/20 text-sky-200 border-sky-400/60 hover:bg-sky-500/30'
+                    : 'bg-slate-800 text-slate-200 border-slate-600/80 hover:bg-slate-700 hover:text-white'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5 text-sky-400" />
+                <span>{showTutorial ? 'Hide Guide' : 'Tutorial'}</span>
+              </button>
+            )}
+            <p className="hidden lg:block text-xs text-slate-400 whitespace-nowrap shrink-0">
+              WASD / Arrows / Click Box · H Hint · Z Undo · R Restart · Esc Pause
+            </p>
+          </div>
         </div>
       )}
 
       {/* Mobile & Tablet Touch Controls */}
       {screen === 'PLAYING' && <TouchControls onMove={handleMove} />}
+
+      {/* Level Transition Curtain */}
+      {levelTransition && (
+        <LevelTransitionOverlay transition={levelTransition} />
+      )}
 
       {/* Modals */}
       {screen === 'LEVEL_SELECT' && (
@@ -792,7 +931,7 @@ export default function App() {
           musicEnabled={progress.musicEnabled ?? true}
           soundVolume={progress.soundVolume ?? 0.75}
           onResume={handleResume}
-          onRestart={handleRestart}
+          onRestart={handleRequestRestart}
           onLevelSelect={handleOpenLevelSelect}
           onTitle={handleReturnToTitle}
           onToggleSound={handleToggleSound}
@@ -810,9 +949,13 @@ export default function App() {
             const nextId = getNextLevelId(victorySummary.levelId);
             if (nextId !== null) startLevel(nextId);
           }}
-          onReplay={() => handleRestart()}
+          onReplay={handleRestartImmediate}
           onLevelSelect={handleOpenLevelSelect}
           onTitle={handleReturnToTitle}
+          onOpenAchievements={() => {
+            soundFX.playClick();
+            setShowAchievements(true);
+          }}
         />
       )}
 
@@ -820,7 +963,7 @@ export default function App() {
         <GameOverModal
           reason={gameOverReason}
           hud={hud}
-          onRetry={handleRestart}
+          onRetry={handleRestartImmediate}
           onLevelSelect={handleOpenLevelSelect}
           onTitle={handleReturnToTitle}
         />
@@ -833,6 +976,17 @@ export default function App() {
             soundFX.playClick();
             setShowAchievements(false);
           }}
+        />
+      )}
+
+      {showRestartConfirm && (
+        <RestartConfirmModal
+          levelId={hud.levelId}
+          levelTitle={hud.levelTitle}
+          moves={hud.moves}
+          elapsedSeconds={hud.elapsedSeconds}
+          onConfirm={handleRestartImmediate}
+          onCancel={handleCancelRestart}
         />
       )}
 

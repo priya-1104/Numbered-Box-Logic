@@ -5,6 +5,7 @@ import {
   getPlayerStats,
   hasSavedProgress,
   loadProgress,
+  markTutorialCompleted,
   parseStoredProgressJson,
   recordLevelVictory,
   resetProgress,
@@ -31,6 +32,7 @@ function assert(condition: boolean, message: string): void {
   assert(stats.levelsCompleted === 0, 'Initial levelsCompleted must be 0');
   assert(stats.totalLevels === 3, 'Total levels should be 3');
   assert(initial.activeSession === null, 'Initial activeSession must be null');
+  assert(initial.tutorialCompleted === false, 'Initial tutorialCompleted must be false');
   assert(!hasSavedProgress(initial), 'Fresh default progress has no saved changes');
 }
 
@@ -255,6 +257,17 @@ function assert(condition: boolean, message: string): void {
   assert(repaired.highScore === 0 && repaired.unlockedLevels?.[3] === false, 'Corrupted storage recovers to defaults');
   assert(mockLocalStorage.getItem(GAME_CONFIG.storageKey) !== '<<<not-json>>>', 'Corrupted storage is replaced with valid defaults');
 
+  // Tutorial completion survives refresh and resets on resetProgress()
+  let t = createDefaultProgress();
+  t = markTutorialCompleted(t, true);
+  assert(t.tutorialCompleted === true, 'markTutorialCompleted sets flag true');
+  assert(hasSavedProgress(t), 'Completed tutorial marks saved progress');
+  const reloadedTut = loadProgress();
+  assert(reloadedTut.tutorialCompleted === true, 'tutorialCompleted survives refresh');
+
+  const sanitizedBadTut = sanitizeLoadedProgress({ tutorialCompleted: 'invalid' });
+  assert(sanitizedBadTut.tutorialCompleted === false, 'Invalid tutorialCompleted sanitizes to false');
+
   // Re-populate and test resetProgress()
   saveProgress(p);
   const afterReset = resetProgress();
@@ -267,6 +280,7 @@ function assert(condition: boolean, message: string): void {
       reloadedAfterReset.bestScore === 0 &&
       reloadedAfterReset.completedGames === 0 &&
       reloadedAfterReset.soundEnabled === true &&
+      reloadedAfterReset.tutorialCompleted === false &&
       reloadedAfterReset.activeSession === null,
     'resetProgress clears all persisted progress across reloads'
   );

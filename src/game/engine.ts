@@ -124,6 +124,8 @@ export class PuzzleEngine {
 
   private rafId: number | null = null;
   private victoryTimeoutId: number | null = null;
+  private victoryAnimElapsed = 0;
+  private victorySecondWaveDone = false;
   private lastFrameTime = 0;
 
   private lastHudHash = '';
@@ -196,6 +198,8 @@ export class PuzzleEngine {
       window.clearTimeout(this.victoryTimeoutId);
       this.victoryTimeoutId = null;
     }
+    this.victoryAnimElapsed = 0;
+    this.victorySecondWaveDone = false;
     const candidate =
       typeof levelOrId === 'number' ? getLevelById(levelOrId) : levelOrId;
     const validation = validateLevelRules(candidate);
@@ -329,6 +333,8 @@ export class PuzzleEngine {
       window.clearTimeout(this.victoryTimeoutId);
       this.victoryTimeoutId = null;
     }
+    this.victoryAnimElapsed = 0;
+    this.victorySecondWaveDone = false;
     const levelValidation = validateLevelRules(session.levelConfig);
     if (!levelValidation.valid) return false;
 
@@ -1293,6 +1299,25 @@ export class PuzzleEngine {
       return;
     }
 
+    if (this.victoryTimeoutId !== null) {
+      this.victoryAnimElapsed += dt;
+      if (!this.victorySecondWaveDone && this.victoryAnimElapsed >= 0.24) {
+        this.victorySecondWaveDone = true;
+        for (const target of this.level.targets) {
+          this.spawnMatchBurst(target.x + 0.5, target.y + 0.5);
+        }
+        this.spawnTileRing(
+          this.level.cols / 2,
+          this.level.rows / 2,
+          this.level.id === 3 || this.level.difficulty === 'Hard'
+            ? '#FBBF24'
+            : '#34D399',
+          Math.max(this.level.cols, this.level.rows) * 0.65,
+          0.52
+        );
+      }
+    }
+
     if (!this.isPlaying) return;
 
     // Active gameplay simulation
@@ -1629,7 +1654,9 @@ export class PuzzleEngine {
     this.emitHud(true);
     this.eventBus.emit('level:completed', summary);
 
-    // Short celebratory delay so player sees final crate lock & particle burst
+    // Celebratory delay & animation so player sees final crate lock & board celebration wave
+    this.victoryAnimElapsed = 0;
+    this.victorySecondWaveDone = false;
     this.victoryTimeoutId = window.setTimeout(() => {
       this.victoryTimeoutId = null;
       this.callbacks.onVictory(summary);
@@ -1763,6 +1790,13 @@ export class PuzzleEngine {
       pushOptions,
       invalidFlash: this.invalidFlash,
       activeHint: this.activeHint,
+      victoryProgress:
+        this.victoryTimeoutId !== null
+          ? Math.min(
+              1,
+              this.victoryAnimElapsed / (GAME_CONFIG.victoryDelayMs / 1000)
+            )
+          : 0,
     });
   }
 

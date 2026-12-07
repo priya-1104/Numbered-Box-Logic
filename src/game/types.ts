@@ -277,6 +277,7 @@ export interface PlayerProgress {
   unlockedLevels?: Record<number, boolean>;
   achievements?: Partial<Record<AchievementId, AchievementUnlockRecord>>;
   activeSession?: SavedLevelSession | null;
+  tutorialCompleted?: boolean;
 }
 
 export interface PlayerStatsSummary {

@@ -18,7 +18,7 @@ export const GAME_CONFIG = {
   gateWarningSeconds: 0.85,
   gateOpenWarningSeconds: 0.55,
   droneWarningLeadRatio: 0.38,
-  victoryDelayMs: 280,
+  victoryDelayMs: 720,
   visualLerpSpeed: 24,
   hazardLerpSpeed: 16,
   obstacleLerpSpeed: 18,
