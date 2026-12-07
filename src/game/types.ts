@@ -237,6 +237,32 @@ export interface SavedLevelSession {
   savedAt: number;
 }
 
+export type AchievementId =
+  | 'first_shift'
+  | 'efficiency_expert'
+  | 'speed_solver'
+  | 'untouchable'
+  | 'three_star_ace'
+  | 'score_hunter'
+  | 'expert_champion'
+  | 'master_architect';
+
+export interface AchievementUnlockRecord {
+  unlockedAt: number;
+  levelId?: number;
+}
+
+export interface ScoreBreakdown {
+  levelCompletionPoints: number;
+  matchedCratesPoints: number;
+  fewerMovesBonus: number;
+  movesSaved: number;
+  timeBonus: number;
+  secondsSaved: number;
+  heartBonus: number;
+  total: number;
+}
+
 export interface PlayerProgress {
   highScore: number;
   completedGames: number;
@@ -246,6 +272,7 @@ export interface PlayerProgress {
   lastPlayedLevelId?: number;
   levels: Record<number, LevelRecord>;
   unlockedLevels?: Record<number, boolean>;
+  achievements?: Partial<Record<AchievementId, AchievementUnlockRecord>>;
   activeSession?: SavedLevelSession | null;
 }
 
@@ -262,6 +289,7 @@ export interface VictorySummary {
   levelTitle: string;
   difficulty: LevelConfig['difficulty'];
   score: number;
+  scoreBreakdown?: ScoreBreakdown;
   moves: number;
   parMoves: number;
   elapsedSeconds: number;
@@ -273,4 +301,5 @@ export interface VictorySummary {
   expertChampionEarned: boolean;
   isNewBest: boolean;
   hasNextLevel: boolean;
+  newlyUnlockedAchievements?: AchievementId[];
 }

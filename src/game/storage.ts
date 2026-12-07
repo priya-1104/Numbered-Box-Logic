@@ -1,9 +1,15 @@
+import {
+  evaluateVictoryAchievements,
+  reconcileAchievementsFromProgress,
+  sanitizeAchievements,
+} from './achievements';
 import { GAME_CONFIG } from './config';
 import { getHintLimitForDifficulty } from './hints';
 import { getNextLevelId, LEVELS } from './levels';
 import { validateBoardStateConsistency } from './moveValidator';
 import { isLevelCompleted, validateLevelRules } from './rules';
 import {
+  AchievementId,
   Direction,
   LevelConfig,
   LevelRecord,
@@ -254,6 +260,7 @@ export function createDefaultProgress(): PlayerProgress {
     lastPlayedLevelId: 1,
     levels,
     unlockedLevels: buildDefaultUnlocks(levels),
+    achievements: {},
     activeSession: null,
   };
 }
@@ -310,16 +317,27 @@ export function sanitizeLoadedProgress(raw: unknown): PlayerProgress {
   const rawLastLevel = toSafeNonNegInt(raw.lastPlayedLevelId, 1);
   const lastPlayedLevelId = unlockedLevels[rawLastLevel] ? rawLastLevel : 1;
 
+  const sanitizedBest = parsedBestScore;
+  const sanitizedTotal = Math.max(parsedTotalScore, parsedBestScore);
+  const sanitizedAchievements = reconcileAchievementsFromProgress({
+    completedGames: parsedCompletedGames,
+    totalScore: sanitizedTotal,
+    bestScore: sanitizedBest,
+    levels: mergedLevels,
+    achievements: sanitizeAchievements(raw.achievements),
+  });
+
   return {
     highScore: Math.max(parsedHigh, legacyTotalBest),
     completedGames: parsedCompletedGames,
-    totalScore: Math.max(parsedTotalScore, parsedBestScore),
-    bestScore: parsedBestScore,
+    totalScore: sanitizedTotal,
+    bestScore: sanitizedBest,
     soundEnabled:
       typeof raw.soundEnabled === 'boolean' ? raw.soundEnabled : true,
     lastPlayedLevelId,
     levels: mergedLevels,
     unlockedLevels,
+    achievements: sanitizedAchievements,
     activeSession: sanitizeSavedSession(raw.activeSession, unlockedLevels),
   };
 }
@@ -386,10 +404,12 @@ export function hasSavedProgress(progress: PlayerProgress): boolean {
   const hasExtraUnlock = LEVELS.some(
     (lvl) => lvl.id > 2 && isLevelUnlocked(progress, lvl.id)
   );
+  const hasBadges = Object.keys(progress.achievements ?? {}).length > 0;
   return Boolean(
     hasCompletedAny ||
       hasScore ||
       hasExtraUnlock ||
+      hasBadges ||
       progress.activeSession !== null ||
       !progress.soundEnabled ||
       (progress.lastPlayedLevelId ?? 1) > 1
@@ -475,8 +495,13 @@ export function recordLevelVictory(
   score: number,
   moves: number,
   elapsedSeconds: number,
-  stars = 1
-): { next: PlayerProgress; isNewBest: boolean } {
+  stars = 1,
+  heartsRemaining?: number
+): {
+  next: PlayerProgress;
+  isNewBest: boolean;
+  newlyUnlockedAchievements: AchievementId[];
+} {
   const prevLevel = current.levels[levelId] ?? createEmptyLevelRecord();
   const safeScore = toSafeNonNegInt(score, 0);
   const safeMoves = toSafeNonNegInt(moves, 0);
@@ -516,18 +541,44 @@ export function recordLevelVictory(
     0
   );
 
+  const nextCompletedGames = (current.completedGames ?? 0) + 1;
+  const nextTotalScore = (current.totalScore ?? 0) + safeScore;
+  const nextBestScore = Math.max(current.bestScore ?? 0, safeScore);
+
+  const { achievements, newlyUnlocked } = evaluateVictoryAchievements(
+    {
+      completedGames: nextCompletedGames,
+      totalScore: nextTotalScore,
+      bestScore: nextBestScore,
+      levels: nextLevels,
+      achievements: current.achievements ?? {},
+    },
+    {
+      levelId,
+      moves: safeMoves,
+      elapsedSeconds: safeSeconds,
+      stars: safeStars,
+      heartsRemaining,
+    }
+  );
+
   const next: PlayerProgress = {
     ...current,
     highScore: Math.max(current.highScore, totalBest, safeScore),
-    completedGames: (current.completedGames ?? 0) + 1,
-    totalScore: (current.totalScore ?? 0) + safeScore,
-    bestScore: Math.max(current.bestScore ?? 0, safeScore),
+    completedGames: nextCompletedGames,
+    totalScore: nextTotalScore,
+    bestScore: nextBestScore,
     lastPlayedLevelId: levelId,
     levels: nextLevels,
     unlockedLevels: nextUnlocks,
+    achievements,
     activeSession: null,
   };
 
   saveProgress(next);
-  return { next, isNewBest };
+  return {
+    next,
+    isNewBest,
+    newlyUnlockedAchievements: newlyUnlocked,
+  };
 }

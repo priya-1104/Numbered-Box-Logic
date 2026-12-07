@@ -14,7 +14,9 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { getAchievementById } from '../game/achievements';
 import { HudSnapshot, PlayerProgress, VictorySummary } from '../game/types';
+import { AchievementBadgeIcon, getRarityStyle } from './AchievementsModal';
 import { formatDuration } from './HudBar';
 import { PlayerStatsSection } from './PlayerStatsSection';
 
@@ -251,6 +253,92 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
           {formatDuration(summary.parTimeSeconds)} · Hearts:{' '}
           {summary.heartsRemaining}/{summary.maxHearts}
         </p>
+
+        {/* Itemized Score Breakdown */}
+        {summary.scoreBreakdown && (
+          <div className="mt-3.5 rounded-xl bg-[#1A263A] border border-slate-700/75 p-3.5 text-xs space-y-1.5">
+            <div className="flex items-center justify-between text-slate-300">
+              <span>Level {summary.levelId} Completion</span>
+              <span className="font-mono font-semibold text-white tabular-nums">
+                +{summary.scoreBreakdown.levelCompletionPoints.toLocaleString()}
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-slate-300">
+              <span>Matched Crates</span>
+              <span className="font-mono font-semibold text-white tabular-nums">
+                +{summary.scoreBreakdown.matchedCratesPoints.toLocaleString()}
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-slate-300">
+              <span>
+                Fewer Moves Bonus
+                {summary.scoreBreakdown.movesSaved > 0
+                  ? ` (${summary.scoreBreakdown.movesSaved} under par)`
+                  : ''}
+              </span>
+              <span
+                className={`font-mono font-semibold tabular-nums ${
+                  summary.scoreBreakdown.fewerMovesBonus > 0
+                    ? 'text-emerald-400'
+                    : 'text-slate-500'
+                }`}
+              >
+                +{summary.scoreBreakdown.fewerMovesBonus.toLocaleString()}
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-slate-300">
+              <span>Speed &amp; Hearts Bonus</span>
+              <span className="font-mono font-semibold text-sky-300 tabular-nums">
+                +
+                {(
+                  summary.scoreBreakdown.timeBonus +
+                  summary.scoreBreakdown.heartBonus
+                ).toLocaleString()}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Newly Unlocked Achievement Badges */}
+        {summary.newlyUnlockedAchievements &&
+          summary.newlyUnlockedAchievements.length > 0 && (
+            <div className="mt-3.5 rounded-xl bg-amber-500/10 border border-amber-400/45 p-3.5">
+              <div className="text-xs font-bold uppercase tracking-wider text-amber-300 mb-2">
+                Achievement Badge
+                {summary.newlyUnlockedAchievements.length > 1 ? 's' : ''}{' '}
+                Unlocked!
+              </div>
+              <div className="space-y-2">
+                {summary.newlyUnlockedAchievements.map((id) => {
+                  const badge = getAchievementById(id);
+                  const styles = getRarityStyle(badge.rarity, true);
+                  return (
+                    <div key={id} className="flex items-center gap-2.5">
+                      <div
+                        className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${styles.iconWrap}`}
+                      >
+                        <AchievementBadgeIcon
+                          icon={badge.icon}
+                          className="w-4 h-4"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white">
+                          {badge.title}{' '}
+                          <span className={`font-semibold ${styles.rarityText}`}>
+                            · {badge.rarity}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-300 truncate">
+                          {badge.description}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
         <PlayerStatsSection
           progress={progress}

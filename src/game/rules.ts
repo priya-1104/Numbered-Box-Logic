@@ -7,6 +7,7 @@ import {
   GridPos,
   LevelConfig,
   MovingObstacleState,
+  ScoreBreakdown,
 } from './types';
 
 export const DIR_DELTA: Record<Direction, { dx: number; dy: number }> = {
@@ -472,6 +473,40 @@ export function computeLiveScore(
   return countMatchedCrates(level, crates) * GAME_CONFIG.scoring.perMatchedCrate;
 }
 
+export function computeVictoryScoreBreakdown(
+  level: LevelConfig,
+  crateCount: number,
+  moves: number,
+  elapsedSeconds: number,
+  heartsRemaining: number
+): ScoreBreakdown {
+  const { scoring } = GAME_CONFIG;
+  const levelCompletionPoints = scoring.basePerLevel * level.id;
+  const matchedCratesPoints = crateCount * scoring.perMatchedCrate;
+  const movesSaved = Math.max(0, level.parMoves - moves);
+  const fewerMovesBonus = movesSaved * scoring.perMoveSaved;
+  const secondsSaved = Math.max(0, level.parTimeSeconds - elapsedSeconds);
+  const timeBonus = secondsSaved * scoring.perSecondSaved;
+  const heartBonus = Math.max(0, heartsRemaining) * scoring.perHeartRemaining;
+  const total =
+    levelCompletionPoints +
+    matchedCratesPoints +
+    fewerMovesBonus +
+    timeBonus +
+    heartBonus;
+
+  return {
+    levelCompletionPoints,
+    matchedCratesPoints,
+    fewerMovesBonus,
+    movesSaved,
+    timeBonus,
+    secondsSaved,
+    heartBonus,
+    total,
+  };
+}
+
 export function computeVictoryScore(
   level: LevelConfig,
   crateCount: number,
@@ -479,16 +514,13 @@ export function computeVictoryScore(
   elapsedSeconds: number,
   heartsRemaining: number
 ): number {
-  const { scoring } = GAME_CONFIG;
-  const base = scoring.basePerLevel * level.id;
-  const matchedBonus = crateCount * scoring.perMatchedCrate;
-  const moveBonus = Math.max(0, (level.parMoves - moves) * scoring.perMoveSaved);
-  const timeBonus = Math.max(
-    0,
-    (level.parTimeSeconds - elapsedSeconds) * scoring.perSecondSaved
-  );
-  const heartBonus = heartsRemaining * scoring.perHeartRemaining;
-  return base + matchedBonus + moveBonus + timeBonus + heartBonus;
+  return computeVictoryScoreBreakdown(
+    level,
+    crateCount,
+    moves,
+    elapsedSeconds,
+    heartsRemaining
+  ).total;
 }
 
 export function computeStarRating(

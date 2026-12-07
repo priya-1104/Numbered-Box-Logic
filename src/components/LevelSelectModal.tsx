@@ -19,6 +19,7 @@ interface LevelSelectModalProps {
   onSelectLevel: (levelId: number) => void;
   onSelectGeneratedLevel: (levelId: number) => void;
   onResetProgress?: () => void;
+  onOpenAchievements?: () => void;
   onBack: () => void;
 }
 
@@ -27,6 +28,7 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
   onSelectLevel,
   onSelectGeneratedLevel,
   onResetProgress,
+  onOpenAchievements,
   onBack,
 }) => {
   const expertCleared = progress.levels[3]?.completed ?? false;
@@ -71,6 +73,7 @@ export const LevelSelectModal: React.FC<LevelSelectModalProps> = ({
         <PlayerStatsSection
           progress={progress}
           onResetProgress={onResetProgress}
+          onOpenAchievements={onOpenAchievements}
           className="mt-5"
         />
 

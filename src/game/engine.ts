@@ -35,6 +35,7 @@ import {
   computeLiveScore,
   computeStarRating,
   computeVictoryScore,
+  computeVictoryScoreBreakdown,
   countMatchedCrates,
   isCellBlocked,
   isLevelCompleted,
@@ -1589,7 +1590,14 @@ export class PuzzleEngine {
       );
     }
 
-    const finalScore = this.computeVictoryScore();
+    const scoreBreakdown = computeVictoryScoreBreakdown(
+      this.level,
+      this.crates.length,
+      this.moves,
+      finalSeconds,
+      this.hearts
+    );
+    const finalScore = scoreBreakdown.total;
     const stars = computeStarRating(
       this.moves,
       this.level.parMoves,
@@ -1603,6 +1611,7 @@ export class PuzzleEngine {
       levelTitle: this.level.title,
       difficulty: this.level.difficulty,
       score: finalScore,
+      scoreBreakdown,
       moves: this.moves,
       parMoves: this.level.parMoves,
       elapsedSeconds: finalSeconds,

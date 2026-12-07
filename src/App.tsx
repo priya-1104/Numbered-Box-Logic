@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Grid2X2, Play, Volume2, VolumeX, X } from 'lucide-react';
+import { Award, Grid2X2, Play, Volume2, VolumeX, X } from 'lucide-react';
+import { AchievementsModal } from './components/AchievementsModal';
 import {
   GameOverModal,
   PauseModal,
@@ -74,6 +75,7 @@ export default function App() {
 
   const [isCellHovered, setIsCellHovered] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [showAchievements, setShowAchievements] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -105,17 +107,23 @@ export default function App() {
         setHud(snapshot);
       },
       onVictory: (summary) => {
-        const { next, isNewBest } = recordLevelVictory(
-          progressRef.current,
-          summary.levelId,
-          summary.score,
-          summary.moves,
-          summary.elapsedSeconds,
-          summary.stars
-        );
+        const { next, isNewBest, newlyUnlockedAchievements } =
+          recordLevelVictory(
+            progressRef.current,
+            summary.levelId,
+            summary.score,
+            summary.moves,
+            summary.elapsedSeconds,
+            summary.stars,
+            summary.heartsRemaining
+          );
         progressRef.current = next;
         setProgress(next);
-        setVictorySummary({ ...summary, isNewBest });
+        setVictorySummary({
+          ...summary,
+          isNewBest,
+          newlyUnlockedAchievements,
+        });
         setScreen('VICTORY');
       },
       onGameOver: (reason, latestHud) => {
@@ -609,6 +617,19 @@ export default function App() {
 
                 <button
                   type="button"
+                  onClick={() => {
+                    soundFX.playClick();
+                    setShowAchievements(true);
+                  }}
+                  aria-label="Achievement Badges"
+                  className="h-12 px-4 inline-flex items-center justify-center gap-2 rounded-xl text-sm font-semibold bg-slate-800/95 text-slate-100 border border-slate-600/80 hover:bg-slate-700/95 hover:border-amber-400/60 transition-all duration-150 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer shadow-[0_6px_18px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.06)] focus-visible:outline-2 focus-visible:outline-amber-400"
+                >
+                  <Award className="w-4 h-4 text-amber-400" />
+                  <span>Badges</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={handleToggleSound}
                   aria-label={
                     progress.soundEnabled ? 'Mute Sound' : 'Unmute Sound'
@@ -628,6 +649,10 @@ export default function App() {
                 onResetProgress={() => {
                   soundFX.playClick();
                   setShowResetConfirm(true);
+                }}
+                onOpenAchievements={() => {
+                  soundFX.playClick();
+                  setShowAchievements(true);
                 }}
                 className="w-full mt-5 sm:mt-6"
               />
@@ -690,6 +715,10 @@ export default function App() {
             soundFX.playClick();
             setShowResetConfirm(true);
           }}
+          onOpenAchievements={() => {
+            soundFX.playClick();
+            setShowAchievements(true);
+          }}
           onBack={handleBackFromLevelSelect}
         />
       )}
@@ -727,6 +756,16 @@ export default function App() {
           onRetry={handleRestart}
           onLevelSelect={handleOpenLevelSelect}
           onTitle={handleReturnToTitle}
+        />
+      )}
+
+      {showAchievements && (
+        <AchievementsModal
+          progress={progress}
+          onClose={() => {
+            soundFX.playClick();
+            setShowAchievements(false);
+          }}
         />
       )}
 
