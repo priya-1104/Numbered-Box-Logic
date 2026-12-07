@@ -100,7 +100,17 @@ export function sanitizeSavedSession(
   if (levelId < 1 || !unlockedLevels[levelId]) return null;
 
   if (!isPlainObject(raw.levelConfig)) return null;
-  const levelConfig = raw.levelConfig as unknown as LevelConfig;
+  const lcRaw = raw.levelConfig;
+  if (
+    !Array.isArray(lcRaw.grid) ||
+    !Array.isArray(lcRaw.crates) ||
+    !Array.isArray(lcRaw.targets) ||
+    !Array.isArray(lcRaw.hazards) ||
+    !Array.isArray(lcRaw.gates)
+  ) {
+    return null;
+  }
+  const levelConfig = lcRaw as unknown as LevelConfig;
   if (levelConfig.id !== levelId) return null;
 
   try {
@@ -314,6 +324,29 @@ export function sanitizeLoadedProgress(raw: unknown): PlayerProgress {
   };
 }
 
+/**
+ * Parses a raw JSON string from localStorage and sanitizes it safely,
+ * flagging whether recovery from malformed or invalid data occurred.
+ */
+export function parseStoredProgressJson(rawJson: string | null): {
+  progress: PlayerProgress;
+  wasRecovered: boolean;
+} {
+  const defaults = createDefaultProgress();
+  if (!rawJson) {
+    return { progress: defaults, wasRecovered: false };
+  }
+  try {
+    const parsed: unknown = JSON.parse(rawJson);
+    if (!isPlainObject(parsed)) {
+      return { progress: defaults, wasRecovered: true };
+    }
+    return { progress: sanitizeLoadedProgress(parsed), wasRecovered: false };
+  } catch {
+    return { progress: defaults, wasRecovered: true };
+  }
+}
+
 export function isLevelUnlocked(
   progress: PlayerProgress,
   levelId: number
@@ -345,6 +378,24 @@ export function getPlayerStats(progress: PlayerProgress): PlayerStatsSummary {
   };
 }
 
+export function hasSavedProgress(progress: PlayerProgress): boolean {
+  const stats = getPlayerStats(progress);
+  const hasCompletedAny = stats.levelsCompleted > 0 || stats.completedGames > 0;
+  const hasScore =
+    progress.highScore > 0 || stats.totalScore > 0 || stats.bestScore > 0;
+  const hasExtraUnlock = LEVELS.some(
+    (lvl) => lvl.id > 2 && isLevelUnlocked(progress, lvl.id)
+  );
+  return Boolean(
+    hasCompletedAny ||
+      hasScore ||
+      hasExtraUnlock ||
+      progress.activeSession !== null ||
+      !progress.soundEnabled ||
+      (progress.lastPlayedLevelId ?? 1) > 1
+  );
+}
+
 export function loadProgress(): PlayerProgress {
   const defaults = createDefaultProgress();
   try {
@@ -352,9 +403,11 @@ export function loadProgress(): PlayerProgress {
       return defaults;
     }
     const raw = window.localStorage.getItem(GAME_CONFIG.storageKey);
-    if (!raw) return defaults;
-    const parsed: unknown = JSON.parse(raw);
-    return sanitizeLoadedProgress(parsed);
+    const { progress, wasRecovered } = parseStoredProgressJson(raw);
+    if (wasRecovered) {
+      saveProgress(progress);
+    }
+    return progress;
   } catch {
     return defaults;
   }
@@ -367,6 +420,37 @@ export function saveProgress(progress: PlayerProgress): void {
   } catch {
     // Ignore storage quota / privacy mode errors
   }
+}
+
+export function resetProgress(): PlayerProgress {
+  const fresh = createDefaultProgress();
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(GAME_CONFIG.storageKey);
+      window.localStorage.setItem(
+        GAME_CONFIG.storageKey,
+        JSON.stringify(fresh)
+      );
+    }
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+  return fresh;
+}
+
+export function updateLastPlayedLevel(
+  current: PlayerProgress,
+  levelId: number
+): PlayerProgress {
+  const unlocks =
+    current.unlockedLevels ?? buildDefaultUnlocks(current.levels);
+  if (!unlocks[levelId]) return current;
+  const next: PlayerProgress = {
+    ...current,
+    lastPlayedLevelId: levelId,
+  };
+  saveProgress(next);
+  return next;
 }
 
 export function saveActiveSession(

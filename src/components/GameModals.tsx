@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Award,
   Grid2X2,
@@ -8,6 +9,7 @@ import {
   RotateCcw,
   ShieldAlert,
   Star,
+  Trash2,
   Trophy,
   Volume2,
   VolumeX,
@@ -388,6 +390,68 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               <span>Main Menu</span>
             </button>
           </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface ResetProgressModalProps {
+  onConfirm: () => void;
+  onCancel: () => void;
+}
+
+export const ResetProgressModal: React.FC<ResetProgressModalProps> = ({
+  onConfirm,
+  onCancel,
+}) => {
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="reset-progress-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#090E18]/90 backdrop-blur-sm p-4 animate-backdrop-in"
+    >
+      <div className="w-full max-w-md bg-[#151F31] border border-rose-500/45 rounded-2xl p-6 sm:p-7 shadow-[0_24px_64px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(255,255,255,0.05)] animate-modal-in">
+        <div className="flex items-start gap-3.5">
+          <div className="w-11 h-11 rounded-xl bg-rose-500/15 border border-rose-500/40 flex items-center justify-center shrink-0">
+            <AlertTriangle className="w-5 h-5 text-rose-400" />
+          </div>
+          <div>
+            <div className="text-xs font-semibold text-rose-400">
+              Confirm Action
+            </div>
+            <h2
+              id="reset-progress-title"
+              className="font-display text-xl font-bold text-white tracking-tight mt-0.5"
+            >
+              Reset All Saved Progress?
+            </h2>
+          </div>
+        </div>
+
+        <p className="text-sm text-slate-300 leading-relaxed mt-4">
+          This will permanently erase your completed levels, unlocked Level 3
+          status, total and best scores, player statistics, sound preferences,
+          and any saved in-progress game.
+        </p>
+
+        <div className="grid grid-cols-2 gap-3 mt-6">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="h-11 px-4 inline-flex items-center justify-center rounded-lg text-sm font-semibold bg-slate-800/95 text-slate-100 border border-slate-700 hover:bg-slate-700 hover:border-slate-500 active:scale-[0.98] transition-all duration-150 whitespace-nowrap cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className="h-11 px-4 inline-flex items-center justify-center gap-2 rounded-lg text-sm font-bold bg-gradient-to-b from-rose-500 to-rose-600 text-white hover:from-rose-400 hover:to-rose-500 active:scale-[0.98] transition-all duration-150 whitespace-nowrap cursor-pointer shadow-[0_8px_20px_-6px_rgba(244,63,94,0.45),inset_0_1px_0_rgba(255,255,255,0.2)]"
+          >
+            <Trash2 className="w-4 h-4" />
+            <span>Yes, Reset</span>
+          </button>
         </div>
       </div>
     </div>

@@ -1,10 +1,17 @@
+import { GAME_CONFIG } from './config';
 import { getLevelById } from './levels';
 import {
   createDefaultProgress,
   getPlayerStats,
+  hasSavedProgress,
+  loadProgress,
+  parseStoredProgressJson,
   recordLevelVictory,
+  resetProgress,
   sanitizeLoadedProgress,
   saveActiveSession,
+  saveProgress,
+  updateLastPlayedLevel,
 } from './storage';
 import { SavedLevelSession } from './types';
 
@@ -24,6 +31,7 @@ function assert(condition: boolean, message: string): void {
   assert(stats.levelsCompleted === 0, 'Initial levelsCompleted must be 0');
   assert(stats.totalLevels === 3, 'Total levels should be 3');
   assert(initial.activeSession === null, 'Initial activeSession must be null');
+  assert(!hasSavedProgress(initial), 'Fresh default progress has no saved changes');
 }
 
 // 2. Completing games updates completedGames, totalScore, bestScore, and levelsCompleted after every victory
@@ -39,6 +47,7 @@ function assert(condition: boolean, message: string): void {
   assert(stats.totalScore === 1400, 'Total score should be 1400');
   assert(stats.bestScore === 1400, 'Best score should be 1400');
   assert(stats.levelsCompleted === 1, 'Levels completed should be 1');
+  assert(hasSavedProgress(progress), 'Completed level marks saved progress');
 
   // Replay Level 1 with higher score (1650)
   const r2 = recordLevelVictory(progress, 1, 1650, 24, 28, 3);
@@ -70,8 +79,16 @@ function assert(condition: boolean, message: string): void {
   assert(stats.levelsCompleted === 3, 'All 3 levels completed');
 }
 
-// 3. Corrupted or invalid saved data recovers safely to valid progress
+// 3. Corrupted, malformed JSON, or invalid saved data recovers safely to valid progress
 {
+  const fromBadJson = parseStoredProgressJson('{corrupted_json');
+  assert(fromBadJson.wasRecovered, 'Malformed JSON should flag wasRecovered');
+  assert(fromBadJson.progress.highScore === 0, 'Malformed JSON falls back to 0 highScore');
+
+  const fromMissing = parseStoredProgressJson(null);
+  assert(!fromMissing.wasRecovered, 'Missing key returns defaults cleanly');
+  assert(fromMissing.progress.soundEnabled === true, 'Missing key defaults soundEnabled true');
+
   const fromNull = sanitizeLoadedProgress(null);
   assert(fromNull.highScore === 0, 'Null payload resets to default highScore');
   assert(fromNull.soundEnabled === true, 'Null payload resets soundEnabled to true');
@@ -185,6 +202,74 @@ function assert(condition: boolean, message: string): void {
     },
   });
   assert(solvedSession.activeSession === null, 'Already completed board session must be rejected');
+}
+
+// 5. Full browser localStorage round-trip (refresh survival, corruption auto-repair, and resetProgress)
+{
+  const store = new Map<string, string>();
+  const mockLocalStorage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, val: string) => {
+      store.set(key, val);
+    },
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+  };
+  (globalThis as unknown as { window: { localStorage: typeof mockLocalStorage } }).window = {
+    localStorage: mockLocalStorage,
+  };
+
+  // Save sound toggle, level 2 win (unlocking level 3), lastPlayedLevelId, and active session
+  let p = createDefaultProgress();
+  p = { ...p, soundEnabled: false };
+  saveProgress(p);
+  p = recordLevelVictory(p, 2, 2400, 48, 70, 3).next;
+  p = updateLastPlayedLevel(p, 3);
+  const lvl3 = getLevelById(3);
+  p = saveActiveSession(p, {
+    levelId: 3,
+    levelConfig: lvl3,
+    player: { x: 2, y: 3, facing: 'RIGHT' },
+    crates: lvl3.crates.map((c) => ({ ...c })),
+    moves: 2,
+    hearts: 3,
+    elapsedSeconds: 9,
+    hintsRemaining: 1,
+    history: [],
+    savedAt: Date.now(),
+  });
+
+  // Simulate page reload / reopen via loadProgress()
+  const reloaded = loadProgress();
+  assert(reloaded.soundEnabled === false, 'Sound setting survives page refresh');
+  assert(reloaded.levels[2].completed === true, 'Completed Level 2 survives page refresh');
+  assert(reloaded.unlockedLevels?.[3] === true, 'Unlocked Level 3 survives page refresh');
+  assert(reloaded.totalScore === 2400 && reloaded.bestScore === 2400, 'Scores survive refresh');
+  assert(reloaded.lastPlayedLevelId === 3, 'Last played level survives refresh');
+  assert(reloaded.activeSession?.levelId === 3 && reloaded.activeSession.moves === 2, 'Active session survives refresh');
+
+  // Simulate corrupted localStorage payload -> loadProgress() recovers cleanly and repairs storage
+  mockLocalStorage.setItem(GAME_CONFIG.storageKey, '<<<not-json>>>');
+  const repaired = loadProgress();
+  assert(repaired.highScore === 0 && repaired.unlockedLevels?.[3] === false, 'Corrupted storage recovers to defaults');
+  assert(mockLocalStorage.getItem(GAME_CONFIG.storageKey) !== '<<<not-json>>>', 'Corrupted storage is replaced with valid defaults');
+
+  // Re-populate and test resetProgress()
+  saveProgress(p);
+  const afterReset = resetProgress();
+  const reloadedAfterReset = loadProgress();
+  assert(!hasSavedProgress(afterReset), 'resetProgress returns clean default state');
+  assert(
+    reloadedAfterReset.levels[2].completed === false &&
+      reloadedAfterReset.unlockedLevels?.[3] === false &&
+      reloadedAfterReset.totalScore === 0 &&
+      reloadedAfterReset.bestScore === 0 &&
+      reloadedAfterReset.completedGames === 0 &&
+      reloadedAfterReset.soundEnabled === true &&
+      reloadedAfterReset.activeSession === null,
+    'resetProgress clears all persisted progress across reloads'
+  );
 }
 
 console.log('All player statistics & storage tests passed.');

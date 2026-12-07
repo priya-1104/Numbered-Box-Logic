@@ -381,6 +381,48 @@ export class PuzzleEngine {
     this.movingObstacles = createMovingObstacleStates(this.level);
     this.difficultyProfile = getObstacleDifficultyProfile(this.level);
 
+    const occupiedByEntity = (gx: number, gy: number) =>
+      (gx === session.player.x && gy === session.player.y) ||
+      this.crates.some((c) => c.x === gx && c.y === gy);
+
+    for (const h of this.hazards) {
+      if (occupiedByEntity(h.x, h.y)) {
+        const alt =
+          h.x === h.start.x && h.y === h.start.y ? h.end : h.start;
+        if (!occupiedByEntity(alt.x, alt.y)) {
+          h.x = alt.x;
+          h.y = alt.y;
+          h.renderX = alt.x;
+          h.renderY = alt.y;
+          h.dir = (h.dir * -1) as 1 | -1;
+        }
+      }
+    }
+
+    for (const obs of this.movingObstacles) {
+      if (occupiedByEntity(obs.x, obs.y)) {
+        const safeIdx = obs.waypoints.findIndex(
+          (wp) =>
+            !occupiedByEntity(wp.x, wp.y) &&
+            !this.movingObstacles.some(
+              (other) => other.id !== obs.id && other.x === wp.x && other.y === wp.y
+            )
+        );
+        if (safeIdx !== -1) {
+          const wp = obs.waypoints[safeIdx];
+          obs.waypointIndex = safeIdx;
+          obs.x = wp.x;
+          obs.y = wp.y;
+          obs.renderX = wp.x;
+          obs.renderY = wp.y;
+        }
+      }
+    }
+
+    if (this.hazards.length > 0 || this.movingObstacles.length > 0) {
+      this.player.invulnTimer = 0.85;
+    }
+
     this.history = session.history.map((snap) => ({
       player: { ...snap.player },
       facing: snap.facing,
@@ -1287,6 +1329,10 @@ export class PuzzleEngine {
     this.updateMovingObstacles(dt, true);
 
     if (wholeSecondIncremented) {
+      const secs = this.gameTimer.getWholeSeconds();
+      if (secs > 0 && secs % 5 === 0) {
+        this.callbacks.onSessionChange?.(this.exportSession());
+      }
       this.emitHud(false);
     }
   }

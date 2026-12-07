@@ -3,6 +3,7 @@ import { Grid2X2, Play, Volume2, VolumeX, X } from 'lucide-react';
 import {
   GameOverModal,
   PauseModal,
+  ResetProgressModal,
   VictoryModal,
 } from './components/GameModals';
 import { HudBar, formatDuration } from './components/HudBar';
@@ -11,6 +12,7 @@ import { Logo } from './components/Logo';
 import { PlayerStatsSection } from './components/PlayerStatsSection';
 import { TouchControls } from './components/TouchControls';
 import { soundFX } from './game/audio';
+import { GAME_CONFIG } from './game/config';
 import { PuzzleEngine } from './game/engine';
 import {
   createGeneratedLevel,
@@ -21,9 +23,12 @@ import {
 import {
   isLevelUnlocked,
   loadProgress,
+  parseStoredProgressJson,
   recordLevelVictory,
+  resetProgress,
   saveActiveSession,
   saveProgress,
+  updateLastPlayedLevel,
 } from './game/storage';
 import {
   Direction,
@@ -68,6 +73,7 @@ export default function App() {
   );
 
   const [isCellHovered, setIsCellHovered] = useState(false);
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -149,6 +155,9 @@ export default function App() {
     if (!isLevelUnlocked(progressRef.current, levelId)) return;
     soundFX.playClick();
     setVictorySummary(null);
+    const updated = updateLastPlayedLevel(progressRef.current, levelId);
+    progressRef.current = updated;
+    setProgress(updated);
     const config = getLevelById(levelId);
     activeLevelConfigRef.current = config;
     engineRef.current?.loadLevel(config, false);
@@ -159,6 +168,9 @@ export default function App() {
     if (!isLevelUnlocked(progressRef.current, baseLevelId)) return;
     soundFX.playClick();
     setVictorySummary(null);
+    const updated = updateLastPlayedLevel(progressRef.current, baseLevelId);
+    progressRef.current = updated;
+    setProgress(updated);
     const generated = createGeneratedLevel(baseLevelId);
     activeLevelConfigRef.current = generated;
     engineRef.current?.loadLevel(generated, false);
@@ -193,6 +205,26 @@ export default function App() {
       saveProgress(next);
       return next;
     });
+  }, []);
+
+  const handleConfirmResetProgress = useCallback(() => {
+    const fresh = resetProgress();
+    progressRef.current = fresh;
+    soundFX.setEnabled(fresh.soundEnabled);
+    soundFX.playClick();
+    setProgress(fresh);
+    setShowResetConfirm(false);
+    setVictorySummary(null);
+
+    // If the user opened Level Select from a paused/locked level (e.g. Level 3), return cleanly to Title
+    if (
+      screenRef.current === 'LEVEL_SELECT' &&
+      (prevScreenRef.current === 'PLAYING' || prevScreenRef.current === 'PAUSED')
+    ) {
+      prevScreenRef.current = 'TITLE';
+      activeLevelConfigRef.current = null;
+      engineRef.current?.loadLevel(2, true);
+    }
   }, []);
 
   const handlePause = useCallback(() => {
@@ -361,14 +393,25 @@ export default function App() {
       }
     };
 
+    const onStorageChange = (e: StorageEvent) => {
+      if (e.key !== null && e.key !== GAME_CONFIG.storageKey) return;
+      const { progress: synced } = parseStoredProgressJson(e.newValue);
+      progressRef.current = synced;
+      setProgress(synced);
+    };
+
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('blur', onWindowBlur);
     window.addEventListener('beforeunload', flushActiveSession);
+    window.addEventListener('pagehide', flushActiveSession);
+    window.addEventListener('storage', onStorageChange);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('beforeunload', flushActiveSession);
+      window.removeEventListener('pagehide', flushActiveSession);
+      window.removeEventListener('storage', onStorageChange);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [
@@ -582,6 +625,10 @@ export default function App() {
 
               <PlayerStatsSection
                 progress={progress}
+                onResetProgress={() => {
+                  soundFX.playClick();
+                  setShowResetConfirm(true);
+                }}
                 className="w-full mt-5 sm:mt-6"
               />
 
@@ -639,6 +686,10 @@ export default function App() {
           progress={progress}
           onSelectLevel={startLevel}
           onSelectGeneratedLevel={startGeneratedLevel}
+          onResetProgress={() => {
+            soundFX.playClick();
+            setShowResetConfirm(true);
+          }}
           onBack={handleBackFromLevelSelect}
         />
       )}
@@ -676,6 +727,16 @@ export default function App() {
           onRetry={handleRestart}
           onLevelSelect={handleOpenLevelSelect}
           onTitle={handleReturnToTitle}
+        />
+      )}
+
+      {showResetConfirm && (
+        <ResetProgressModal
+          onConfirm={handleConfirmResetProgress}
+          onCancel={() => {
+            soundFX.playClick();
+            setShowResetConfirm(false);
+          }}
         />
       )}
     </div>
